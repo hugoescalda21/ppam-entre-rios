@@ -9,6 +9,12 @@
 
 
 
+## Versión 61 — horarios más claros y lugares de cada turno
+
+- En la campaña, cada horario muestra la hora de fin en su propio renglón y los cuadraditos de los lugares debajo (antes iban en la misma línea y en un celular angosto se salían del botón).
+- El dorado ("queda poco") ahora aparece solo cuando queda 1 lugar, o la cuarta parte del cupo o menos. Antes salía apenas se anotaba alguien (por ejemplo, con 3 de 4 libres).
+- En el pase de "Tu próximo turno" (Inicio), en Mis turnos y en el detalle del turno: una franja con los lugares de ese turno, solo con cantidades y nunca nombres ("Van 2 de 4 · faltan 2"). Si falta gente, tiene el botón "Invitar", que es el mismo "Invitar a alguien a este turno".
+
 ## Versión 60 — depósitos para el retiro del carrito
 
 - Ajustes → Puntos y turnos → Depósitos: el lugar donde se guardan los carritos, con dirección, ubicación en el mapa (buscador, "Estoy acá" o link de Google Maps), hasta 2 fotos de la entrada, indicaciones y horario. Se carga una vez y se elige en cada punto.

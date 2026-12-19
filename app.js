@@ -57,7 +57,7 @@
     admins: [], coordEmails: {}, pend: {}, pendUnsub: {},
     isSoporte: false, soporteEmails: [], sop: { reportes: {}, errores: {}, unsub: [], filtro: 'nuevo', detalle: false, limpio: false }, ultimoError: null
   };
-  const VERSION = '60';
+  const VERSION = '61';
   window.__ppam = S;   // para las pruebas
 
   function toast(msg) { if (/^No se pudo/.test(msg)) registrarError('aviso', msg); const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 2600); }
@@ -810,7 +810,7 @@
       const o = {}; qs.forEach(d => { o[d.id] = d.data(); }); S.cc[cid] = o;
       const delServidor = !(qs.metadata && qs.metadata.fromCache);
       if (delServidor) { S.ccOk[cid] = true; S.ccErr[cid] = false; }
-      if (S.route.name === 'home' || (S.route.name === 'camp' && S.route.cid === cid)) luego();
+      if (S.route.name === 'home' || (S.route.name === 'camp' && S.route.cid === cid)) luego(); else refrescarLug(cid);
     }, (e) => {
       if (conFecha && e && e.code === 'failed-precondition') { if (!S.sinIndice) registrarError('aviso', 'Cupos: falta el índice cid+fecha en Firebase (se leen todos)'); S.sinIndice = true; S.ccUnsub[cid] = escuchar(false); return; }
       console.error(e); if (S.esHermano && /permission/i.test(e.code || '')) { revisarSesion().then((ok) => { if (ok) registrarError('aviso', 'Cupos: ' + e.code + ' (con acceso)'); }); } else registrarError('aviso', 'Cupos: ' + (e.code || e.message || e)); S.ccErr[cid] = true; S.ccUnsub[cid] = null; if (S.route.name === 'camp' && S.route.cid === cid) luego();
@@ -818,6 +818,26 @@
     S.ccUnsub[cid] = escuchar(!S.sinIndice);
   }
   const ocupDe = (cid, fecha, tid) => ((S.cc[cid] || {})[cupoId(cid, fecha, tid)] || {}).ocupados || {};
+  /* Lugares de un turno propio (pase de Inicio, Mis turnos y detalle): solo cantidades, nunca nombres */
+  function lugInner(p) {
+    const c = S.campanas[p.cid];
+    if (!c || !c.puntos || !(S.ccOk || {})[p.cid]) return '';
+    const t = Object.assign({ id: p.tid, punto: p.punto }, (c.turnos || {})[p.tid] || {});
+    const n = cupoDe(c, t), oc = ocupDe(p.cid, p.fecha, p.tid), vals = Object.values(oc);
+    const conf = vals.filter(v => v === 'c').length, mio = S.yo && oc[S.yo], pendOtros = vals.filter(v => v !== 'c').length - (mio && mio !== 'c' ? 1 : 0);
+    const falta = Math.max(0, n - vals.length);
+    const seats = Array.from({ length: Math.max(n, vals.length) }, (_, k) => `<i class="${k < conf ? 'c' : k < vals.length ? 'p' : ''}"></i>`).join('');
+    const txt = [`<b>Van ${conf} de ${n}</b>`, mio && mio !== 'c' ? 'el tuyo, sin confirmar' : '', pendOtros > 0 ? (pendOtros === 1 ? '1 pedido sin confirmar' : pendOtros + ' pedidos sin confirmar') : '', falta ? (falta === 1 ? 'falta 1' : `faltan ${falta}`) : 'completo'].filter(Boolean).join(' · ');
+    return `<span class="seats" aria-hidden="true">${seats}</span><span class="lt">${txt}</span>${falta && p.fecha >= hoy() ? `<button type="button" class="sbtn lin" data-invitar="${esc(p.id)}">Invitar</button>` : ''}`;
+  }
+  function lugHTML(p) {
+    if (p.estado === 'rechazado' || !p.tid) return '';
+    listenCC(p.cid);
+    return `<div class="lug" data-lug="${esc(p.id)}">${lugInner(p)}</div>`;
+  }
+  function refrescarLug(cid) {
+    document.querySelectorAll('[data-lug]').forEach(el => { const id = el.getAttribute('data-lug'), p = S.mis[id] && Object.assign({ id }, S.mis[id]); if (p && p.cid === cid) el.innerHTML = lugInner(p); });
+  }
   function cobertura(c, dias) {
     let total = 0, ocup = 0;
     dias.forEach(d => turnosDelDia(c, d).filter(t => !yaEmpezo(d, t)).forEach(t => { const n = cupoDe(c, t); total += n; ocup += Math.min(n, Object.keys(ocupDe(c.id, d, t.id)).length); }));
@@ -865,7 +885,7 @@
     if (!conf) acts = `<button type="button" class="btn gh" data-go="#/t/${esc(p.id)}">Ver detalle</button><button type="button" class="btn gh sm" data-cancelar="${esc(p.id)}">Cancelar</button>`;
     else if (esHoy && url) acts = `<a class="btn w big2" href="${esc(url)}" target="_blank" rel="noopener"${llegarAttr(p.cid, p.punto)}>${I('nav')}Cómo llegar</a><button type="button" class="btn gh sm" data-go="#/t/${esc(p.id)}">Detalle</button>`;
     else acts = (url ? `<a class="btn w" href="${esc(url)}" target="_blank" rel="noopener"${llegarAttr(p.cid, p.punto)}>${I('nav')}Cómo llegar</a>` : '') + `<button type="button" class="btn gh" data-go="#/t/${esc(p.id)}">Ver detalle</button>`;
-    return `<div class="ticket${conf ? '' : ' pend'}"><div class="top">${top}</div><div class="t num">${esc(p.desde)} – ${esc(p.hasta)}</div>${esHoy ? '' : `<div class="cuando">${esc(cuando)}</div>`}<div class="p">${I('pin')}${esc(c.nombre || '')}${pt.nombre ? ' · ' + esc(pt.nombre) : ''}</div>${hint}<div class="sep"></div><div class="acts">${acts}</div></div>`;
+    return `<div class="ticket${conf ? '' : ' pend'}"><div class="top">${top}</div><div class="t num">${esc(p.desde)} – ${esc(p.hasta)}</div>${esHoy ? '' : `<div class="cuando">${esc(cuando)}</div>`}<div class="p">${I('pin')}${esc(c.nombre || '')}${pt.nombre ? ' · ' + esc(pt.nombre) : ''}</div>${lugHTML(p)}${hint}<div class="sep"></div><div class="acts">${acts}</div></div>`;
   }
   function libresSemana(cs) {
     let n = 0, mejor = null, max = 0, semana = false;
@@ -1215,10 +1235,10 @@
       const tp = TIPOS[p.tipo] || TIPOS.otro, pleg = !!S.plegados[c.id + '|' + pid];
       h += `<div class="pc${pleg ? ' pleg' : ''}"><div class="pt"><div class="th"${fotoAttr(c.id, (p.fotos || [])[0])}>${I(p.tipo === 'carrito' ? 'cart' : p.tipo === 'stand' ? 'stand' : 'pin')}</div><button type="button" class="tx" data-plegar="${esc(pid)}" aria-expanded="${!pleg}"><b>${esc(p.nombre)}</b>${p.detalle ? `<small>${esc(p.detalle)}</small>` : ''}<span class="pl ${libres ? 'ok' : ''}">${cargando ? '…' : errCupos ? 'Sin datos' : libres ? (libres === 1 ? '1 libre' : libres + ' libres') : items.every(y => y.paso) ? 'Ya empezó' : 'Completo'}${I('chev')}</span></button>${tieneLugar(p) ? `<button type="button" class="loc" data-lugar="${esc(c.id)}|${esc(pid)}" aria-label="Ver lugar">${I('pin', 'width:15px;height:15px')}<span>Ver lugar</span></button>` : ''}</div>`;
       if (!pleg) h += `<div class="chips">${vis.map(x => {
-        const est = x.mio ? 'mio' : x.paso ? 'lleno paso' : cargando || errCupos ? 'carg' : x.falta <= 0 ? 'lleno' : x.falta < x.n ? 'poco' : 'libre';
+        const est = x.mio ? 'mio' : x.paso ? 'lleno paso' : cargando || errCupos ? 'carg' : x.falta <= 0 ? 'lleno' : x.falta <= Math.max(1, Math.floor(x.n / 4)) ? 'poco' : 'libre';
         const txt = x.mio ? (x.mio === 'c' ? 'Tu turno' : 'Pedido') : x.paso ? 'Ya empezó' : cargando ? 'Cargando' : errCupos ? 'Sin datos' : x.falta <= 0 ? 'Completo' : x.falta === 1 ? '1 libre' : x.falta + ' libres';
         const seats = Array.from({ length: Math.max(x.n, x.conf + x.pend) }, (_, k) => `<i class="${k < x.conf ? 'c' : k < x.conf + x.pend ? 'p' : ''}"></i>`).join('');
-        return `<button type="button" class="chip ${est}" ${x.mio ? `data-mio="${esc(x.t.id)}"` : `data-pedir="${esc(x.t.id)}"`}${!x.mio && x.falta <= 0 ? ' disabled' : ''}><b class="num">${esc(x.t.desde)}</b><span class="cs"><small>a ${esc(x.t.hasta)}</small>${seats}</span><em>${txt}</em></button>`;
+        return `<button type="button" class="chip ${est}" ${x.mio ? `data-mio="${esc(x.t.id)}"` : `data-pedir="${esc(x.t.id)}"`}${!x.mio && x.falta <= 0 ? ' disabled' : ''}><b class="num">${esc(x.t.desde)}</b><small>a ${esc(x.t.hasta)}</small><span class="cs" aria-hidden="true">${seats}</span><em>${txt}</em></button>`;
       }).join('')}</div>`;
       h += '</div>';
     });
@@ -1474,7 +1494,7 @@
     if (url) acts += `<a class="go" href="${esc(url)}" target="_blank" rel="noopener"${llegarAttr(p.cid, p.punto)}>${I('nav')}Cómo llegar</a>`;
     acts += `<button type="button" class="sbtn" data-go="#/t/${esc(p.id)}">Detalle</button>`;
     if (!done && !rech) acts += `<button type="button" class="sbtn bad" data-cancelar="${esc(p.id)}">Cancelar</button>`;
-    return `<div class="tc ${modo}"><div class="tcl"><div class="cal ${done ? 'd' : conf ? '' : 'p'}"><small>${DOW[d.getDay()]}</small><b class="num">${d.getDate()}</b><i>${MES[d.getMonth()].slice(0, 3)}</i></div>${foto ? `<div class="thumb"${fotoAttr(p.cid, foto)}></div>` : ''}</div><div class="bd">${modo === 'hoy' ? `<span class="hoyb">${I('clock')}${esc(cuandoTexto(p).replace(/^Hoy · /, ''))}</span>` : ''}<div class="h num">${esc(p.desde)} – ${esc(p.hasta)}</div><div class="m">${I(pt.tipo === 'carrito' ? 'cart' : pt.tipo === 'stand' ? 'stand' : 'pin')}<span>${esc([c.nombre, pt.nombre, c.ciudad].filter(Boolean).join(' · '))}</span></div><div class="st1">${chip}</div></div><div class="acts3">${acts}</div></div>`;
+    return `<div class="tc ${modo}"><div class="tcl"><div class="cal ${done ? 'd' : conf ? '' : 'p'}"><small>${DOW[d.getDay()]}</small><b class="num">${d.getDate()}</b><i>${MES[d.getMonth()].slice(0, 3)}</i></div>${foto ? `<div class="thumb"${fotoAttr(p.cid, foto)}></div>` : ''}</div><div class="bd">${modo === 'hoy' ? `<span class="hoyb">${I('clock')}${esc(cuandoTexto(p).replace(/^Hoy · /, ''))}</span>` : ''}<div class="h num">${esc(p.desde)} – ${esc(p.hasta)}</div><div class="m">${I(pt.tipo === 'carrito' ? 'cart' : pt.tipo === 'stand' ? 'stand' : 'pin')}<span>${esc([c.nombre, pt.nombre, c.ciudad].filter(Boolean).join(' · '))}</span></div><div class="st1">${chip}</div>${done ? '' : lugHTML(p)}</div><div class="acts3">${acts}</div></div>`;
   }
   function renderTurno() {
     if (!S.yo) return renderCerrado();
@@ -1501,6 +1521,7 @@
     h += `<button type="button" data-ics="${esc(p.id)}">${I('cal')}Agendar</button><button type="button" data-comp="${esc(p.id)}">${I('share')}Compartir</button>`;
     h += !rech && !pasado ? `<button type="button" data-cancelar="${esc(p.id)}">${I('x')}Cancelar</button>` : `<button type="button" disabled>${I('x')}Cancelar</button>`;
     h += '</div>';
+    if (!rech && !pasado) h += lugHTML(p);
     if (conf && !pasado) { const ck = S.comp[cupoId(p.cid, p.fecha, p.tid)]; if (!(ck && ck.err)) h += `<div class="comp" id="comp">${ck ? compHTML(p, ck.n) : ''}</div>`; }
     if (!rech && !pasado) h += `<button type="button" class="btn alt inv" data-invitar="${esc(p.id)}">${I('chat')}Invitar a alguien a este turno</button>`;
     if (!rech && !pasado && c.contacto) h += `<a class="btn avisar" href="${esc(waLink(c.contacto, `Hola, soy ${p.nombre} ${p.apellido}${p.congregacion ? ' (' + p.congregacion + ')' : ''}. No voy a poder ir a mi turno del ${fmtDia(p.fecha)} de ${p.desde} a ${p.hasta} en ${pt.nombre || ''} (${c.nombre || ''}).`))}" target="_blank" rel="noopener">${I('chat')}Avisar al coordinador que no puedo ir</a>`;

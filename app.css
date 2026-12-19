@@ -567,8 +567,7 @@ label.sbtn { cursor: pointer; }
 .chip { border: 1.5px solid var(--line); background: var(--card); color: var(--ink); border-radius: 13px; padding: 6px 7px 7px; text-align: left; font: inherit; cursor: pointer; display: flex; flex-direction: column; gap: 0; }
 .chip b { font-family: var(--tt); font-size: 15.5px; line-height: 1.15; }
 .chip small { font-size: 11.5px; color: var(--ink3); line-height: 1.2; }
-.chip .cs { display: flex; align-items: center; gap: 2px; }
-.chip .cs small { margin-right: auto; padding-right: 3px; white-space: nowrap; flex: none; }
+.chip .cs { display: flex; align-items: center; gap: 3px; margin-top: 4px; }
 .chip .cs i { width: 8px; height: 8px; border-radius: 3px; border: 1.5px solid #8A939C; background: transparent; flex-shrink: 0; }
 .chip.mio .cs i { border-color: rgba(255,255,255,.6); }
 .chip .cs i.c { background: var(--pri2); border-color: var(--pri2); }
@@ -1283,3 +1282,20 @@ button.kc:first-child { border-top: 0; } .kc .tx { flex: 1; min-width: 0; } .kc 
 .depc small { display: block; color: var(--ink3); font-size: 13px; margin-top: 2px; }
 .depc p { margin: 8px 0 0; font-size: 14px; color: var(--ink2); }
 .depc .pills { margin-top: 10px; }
+
+/* Lugares de un turno propio (pase de Inicio, Mis turnos y detalle) */
+.lug { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 10px; padding: 9px 12px; border-radius: 14px; background: var(--line2); color: var(--ink2); font-size: 13px; line-height: 1.35; position: relative; z-index: 1; }
+.lug:empty { display: none; }
+.lug .seats { display: flex; gap: 4px; flex-shrink: 0; }
+.lug .seats i { width: 11px; height: 11px; border-radius: 3.5px; border: 1.5px solid #8A939C; box-sizing: border-box; }
+.lug .seats i.c { background: var(--pri2); border-color: var(--pri2); }
+.lug .seats i.p { background: var(--gold-bg); border-color: var(--gold); }
+.lug .lt { flex: 1; min-width: 0; }
+.lug b { color: var(--ink); font-weight: 600; }
+.lug .sbtn.lin { padding: 6px 12px; font-size: 12.5px; min-height: 32px; }
+.ticket .lug { background: rgba(255,255,255,.08); color: #DDE8E6; }
+.ticket .lug b { color: #fff; }
+.ticket .lug .seats i { border-color: rgba(255,255,255,.55); }
+.ticket .lug .seats i.c { background: #fff; border-color: #fff; }
+.ticket .lug .seats i.p { background: #D7B774; border-color: #D7B774; }
+.ticket .lug .sbtn.lin { background: rgba(255,255,255,.12); border-color: transparent; color: #fff; }
