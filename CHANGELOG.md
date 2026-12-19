@@ -9,6 +9,13 @@
 
 
 
+## Versión 62 — informes de cada campaña y de la PPAM
+
+- Coordinación → nueva pestaña **Informe**, para toda la campaña, este mes o esta semana: lugares cubiertos, hermanos que participaron y horas de predicación; cobertura por semana; horarios que cuesta cubrir y los que siempre se completan; participación por congregación; pedidos (confirmados, anotados por un coordinador, cancelados y sin confirmar); publicaciones dejadas por tipo y por punto; problemas de los carritos. Se manda por WhatsApp o se guarda como PDF.
+- Administración → **Informe de la PPAM**: todas las campañas de este mes, este año, el año pasado o las fechas que se elijan. Totales de la provincia, cobertura mes a mes, cada campaña, por ciudad y por congregación (también las que no participaron). Se descarga en PDF.
+- Solo cuentan los turnos que ya pasaron, y las horas salen de los turnos confirmados (la app no registra si cada hermano fue). Los informes no llevan nombres ni celulares.
+- El informe de la PPAM se calcula al abrirlo (no en vivo) y guarda los datos 10 minutos, para gastar pocas lecturas de Firebase. No cambian las reglas ni los índices.
+
 ## Versión 61 — horarios más claros y lugares de cada turno
 
 - En la campaña, cada horario muestra la hora de fin en su propio renglón y los cuadraditos de los lugares debajo (antes iban en la misma línea y en un celular angosto se salían del botón).

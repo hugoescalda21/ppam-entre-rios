@@ -76,7 +76,7 @@ window.PPAM_COORD = function (K) {
     S.coord.aud = {};
     S.coord.unsub.push(S.db.collection('problemas').where('cid', '==', cid).onSnapshot((qs) => { const o = {}; qs.forEach(d => { o[d.id] = d.data(); }); S.coord.prob = o; if (S.route.name === 'coord') refrescar(renderCoord); }, (e) => console.error(e)));
     { if (conPubs(S.campanas[cid])) cargarPubs().then(() => { if (S.route.name === 'coord') refrescar(renderCoord); }); S.coord.unsub.push(S.db.collection('entregas').where('cid', '==', cid).onSnapshot((qs) => { const o = {}; qs.forEach(d => { o[d.id] = d.data(); }); S.coord.ent = o; if (S.route.name === 'coord') refrescar(renderCoord); }, (e) => console.error(e))); }
-    S.coord.unsub.push(S.db.collection('auditoria').where('cid', '==', cid).onSnapshot((qs) => { const o = {}; qs.forEach(d => { o[d.id] = d.data(); }); S.coord.aud = o; if (S.route.name === 'coord' && S.coord.tab === 'config' && S.coord.aj === 'hist') refrescar(renderCoord); }, () => {}));
+    S.coord.unsub.push(S.db.collection('auditoria').where('cid', '==', cid).onSnapshot((qs) => { const o = {}; qs.forEach(d => { o[d.id] = d.data(); }); S.coord.aud = o; if (S.route.name === 'coord' && ((S.coord.tab === 'config' && S.coord.aj === 'hist') || S.coord.tab === 'informe')) refrescar(renderCoord); }, () => {}));
     S.coord.unsub.push(S.db.collection('cupos').where('cid', '==', cid).onSnapshot((qs) => { const o = {}; qs.forEach(d => { o[d.id] = d.data(); }); S.coord.cupos = o; if (S.route.name === 'coord') refrescar(renderCoord); }, (e) => console.error(e)));
   }
   function renderCoord() {
@@ -101,15 +101,17 @@ window.PPAM_COORD = function (K) {
     dias.forEach(d => turnosDelDia(c, d).forEach(t => { total += cupoDe(c, t); ocup += Math.min(cupoDe(c, t), Object.values((S.coord.cupos[cupoId(c.id, d, t.id)] || {}).ocupados || {}).filter(v => v === 'c').length); }));
     const personas = new Set(peds.filter(p => p.estado === 'confirmado').map(p => p.uid)).size;
     let h = `<div class="kpis"><div class="kpi hl"><b class="num">${pend.length}</b><span>por confirmar</span></div><div class="kpi"><b class="num">${total ? Math.round(ocup * 100 / total) : 0}%</b><span>cubierto de hoy al ${esc(c.hasta ? parseIso(c.hasta).getDate() + ' ' + MES[parseIso(c.hasta).getMonth()].slice(0, 3) : 'final')}</span></div><div class="kpi"><b class="num">${personas}</b><span>${personas === 1 ? 'hermano confirmado' : 'hermanos confirmados'}</span></div></div>`;
-    const tabs = [['dia', 'Quién va'], ['cobertura', 'Cobertura'], ['pedidos', 'Pedidos'], ['config', 'Ajustes']];
+    const tabs = [['dia', 'Quién va'], ['cobertura', 'Cobertura'], ['pedidos', 'Pedidos'], ['informe', 'Informe'], ['config', 'Ajustes']];
     h += `<div id="cTab"><div class="tabs">${tabs.map(([k, l]) => `<button type="button" class="${S.coord.tab === k ? 'on' : ''}" data-tab="${k}">${l}</button>`).join('')}</div>`;
     if (S.coord.tab === 'pedidos') h += guiaCoord() + coordPedidos(c, pend, peds);
     else if (S.coord.tab === 'cobertura') h += coordCobertura(c, dias);
     else if (S.coord.tab === 'dia') h += guiaCoord() + coordDia(c, dias, peds);
+    else if (S.coord.tab === 'informe') h += coordInforme(c);
     else h += coordConfig(c);
     $('app').innerHTML = h + '</div>';
     if (S.coord.tab === 'config') bindConfig(c);
     if (S.coord.tab === 'pedidos') bindBuscaConf();
+    if (S.coord.tab === 'informe') bindInforme(c);
     if (S.coord.flash) { const e = document.getElementById(S.coord.flash); if (e) { e.scrollIntoView({ block: 'center' }); e.classList.add('flash'); S.coord.flashV = [S.coord.flash, Date.now() + 2500]; S.coord.flash = null; } }
     else if (S.coord.flashV && Date.now() < S.coord.flashV[1]) { const e = document.getElementById(S.coord.flashV[0]); if (e) e.classList.add('flash'); }
   }
@@ -1201,6 +1203,7 @@ window.PPAM_COORD = function (K) {
     const cs = Object.values(S.campanas).sort((a, b) => String(b.desde || '').localeCompare(String(a.desde || '')));
     escucharSoporte();
     let h = soporteHTML(true);
+    h += `<div class="sec">Informe de la PPAM</div><div class="card" style="padding:12px 13px;"><p class="note" style="margin:0 0 8px;">Todas las campañas: cobertura, hermanos, horas y publicaciones, por campaña, ciudad y congregación. Solo números, sin nombres.</p><button type="button" class="sbtn pri" data-infppam>${I('grid', 'width:15px;height:15px')}Ver el informe</button></div>`;
     h += `<div class="sec">Campañas <button type="button" class="sbtn pri" data-nueva>+ Campaña</button></div><div class="card">`;
     h += cs.map(c => `<div class="edit-row adm"><div><b>${esc(c.nombre)}</b><small style="display:block;color:var(--soft);font-size:12px;">${esc(c.ciudad || '')} · ${esc(campRango(c))}${c.activa === false ? ' · oculta' : ''}</small><small style="display:block;color:var(--soft);font-size:12px;">Coordinan: ${esc((S.coordEmails[c.id] || []).join(', ') || '—')}</small></div><div style="display:flex;gap:6px;"><button type="button" class="sbtn" data-coords="${esc(c.id)}">Coordinadores</button><button type="button" class="sbtn" data-go="#/coord/${esc(c.id)}">Abrir</button></div></div>`).join('') || '<div class="empty">Creá la primera campaña.</div>';
     h += `</div>${adminPublicacionesHTML()}<div class="sec">Congregaciones</div><div class="card" style="padding:12px 13px;"><p class="note" style="margin:0 0 8px;">Una por renglón, con la ciudad: "San Agustín (Paraná)". Es la lista que eligen los publicadores al pedir un turno.</p><div class="fld"><textarea id="adCongs" rows="8">${esc((S.publico.congregaciones || []).join('\n'))}</textarea></div><button type="button" class="btn" id="adCongsOk">Guardar lista</button></div>`;
@@ -1213,6 +1216,7 @@ window.PPAM_COORD = function (K) {
     { const app = $('app'), g = document.createElement('div'); g.className = 'pcw adm2'; let sec = null;
       [...app.children].forEach(k => { if (k.classList.contains('sec') || !sec) { sec = document.createElement('section'); sec.className = 'pcw'; g.append(sec); } sec.append(k); });
       app.append(g); }
+    { const bi = app0().querySelector('[data-infppam]'); if (bi) bi.addEventListener('click', () => abrirInformePPAM()); }
     app0().querySelectorAll('[data-pubnueva],[data-pubed]').forEach(b => b.addEventListener('click', () => editarPub(b.dataset.pubed || null)));
     if (S.pubs === null) cargarPubs().then(() => { if (S.route.name === 'admin') renderAdmin(); });
     $('adMapa').addEventListener('change', async (e) => {
@@ -1837,5 +1841,232 @@ window.PPAM_COORD = function (K) {
       catch (e) { console.error(e); bt.disabled = false; bt.textContent = 'Guardar revisión'; toast('No se pudo guardar.'); }
     });
   }
-  return { editarDeposito, menuPersona, listaCompleta, fichaCarrito, renderHermanos, renderCoord, renderAdmin, renderSoporte, anotarHermano, restaurar, abrirHistorialGeneral, cambiarEstado, textoVoluntarios, textoDia, copiarHorarios, editarPunto, editarTurno, nuevaCampana, editarCoordinadores, cambiarReporte, abrirBuscadorCoord };
+  /* ---------- Informes (v62): cobertura, participación y publicaciones. Solo cantidades, nunca nombres de hermanos ---------- */
+  const dowOf = (s) => parseIso(s).getDay();
+  const nowMin = () => { const n = new Date(); return n.getHours() * 60 + n.getMinutes(); };
+  const termino = (fecha, hasta) => fecha < hoy() || (fecha === hoy() && minutos(hasta) <= nowMin());
+  const lunesDe = (iso) => { const d = parseIso(iso); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return isoOf(d); };
+  const pctOf = (x, y) => y ? Math.round(x * 100 / y) : 0;
+  const horasTxt = (h) => (h > 0 && h < 10 && h % 1 ? h.toFixed(1).replace('.', ',') : Math.round(h).toLocaleString('es-AR')) + ' h';
+  const nTxt = (n) => Number(n || 0).toLocaleString('es-AR');
+  const diaCorto = (iso) => { const d = parseIso(iso); return `${d.getDate()} ${MES[d.getMonth()].slice(0, 3)}`; };
+  const fechaDe = (x) => { const d = x && (x.toDate ? x.toDate() : new Date(x)); return d && !isNaN(d) ? isoOf(d) : ''; };
+  function periodoInf(k, c) {
+    const h0 = hoy();
+    if (k === 'semana') { const a = lunesDe(h0); return [a, addDays(a, 6)]; }
+    if (k === 'mes') { const a = h0.slice(0, 8) + '01', x = parseIso(a); x.setMonth(x.getMonth() + 1); x.setDate(0); return [a, isoOf(x)]; }
+    if (k === 'anio') return [h0.slice(0, 4) + '-01-01', h0.slice(0, 4) + '-12-31'];
+    if (k === 'anioant') { const y = +h0.slice(0, 4) - 1; return [y + '-01-01', y + '-12-31']; }
+    return [(c && c.desde) || h0, (c && c.hasta) || h0];
+  }
+  const periodoTxt = (a, b) => a === b ? cap(fmtDia(a)) : `del ${diaCorto(a)} al ${diaCorto(b)} de ${b.slice(0, 4)}`;
+  // Una campaña en el período [a, b]. Cobertura y horas: solo los turnos que ya terminaron.
+  function calcInforme(c, peds, ents, a, b) {
+    const R = { turnos: 0, lug: 0, cub: 0, sem: {}, mes: {}, fr: {}, uids: new Set(), horas: 0, cong: {}, conf: 0, manual: 0, sinConf: 0, rech: 0, pubs: {}, pubsPto: {}, pubsTot: 0 };
+    if (!c || !c.desde || !c.hasta) return R;
+    const ini = c.desde > a ? c.desde : a, fin = c.hasta < b ? c.hasta : b;
+    if (ini > fin) return R;
+    const enP = (f) => f && f >= ini && f <= fin;
+    const confDe = {};
+    peds.forEach(p => { if (p.estado === 'confirmado' && enP(p.fecha)) (confDe[p.fecha + '|' + p.tid] = confDe[p.fecha + '|' + p.tid] || new Set()).add(p.uid); });
+    const tope = fin < hoy() ? fin : hoy();
+    for (let d = ini; d <= tope; d = addDays(d, 1)) {
+      turnosDelDia(c, d).forEach(t => {
+        if (!termino(d, t.hasta)) return;
+        const n = cupoDe(c, t), k = (confDe[d + '|' + t.id] || new Set()).size, cub = Math.min(n, k);
+        R.turnos++; R.lug += n; R.cub += cub;
+        const s = R.sem[lunesDe(d)] = R.sem[lunesDe(d)] || { lug: 0, cub: 0 }; s.lug += n; s.cub += cub;
+        const m = R.mes[d.slice(0, 7)] = R.mes[d.slice(0, 7)] || { lug: 0, cub: 0 }; m.lug += n; m.cub += cub;
+        const fk = t.punto + '|' + dowOf(d) + '|' + t.desde + '|' + t.hasta;
+        const f = R.fr[fk] = R.fr[fk] || { punto: t.punto, w: dowOf(d), desde: t.desde, hasta: t.hasta, veces: 0, llenas: 0 };
+        f.veces++; if (k >= n) f.llenas++;
+      });
+    }
+    peds.forEach(p => {
+      if (!enP(p.fecha)) return;
+      if (p.estado === 'confirmado') {
+        R.conf++; if (p.manual) R.manual++;
+        const tt = (c.turnos || {})[p.tid] || {}, desde = p.desde || tt.desde, hasta = p.hasta || tt.hasta;
+        if (hasta && termino(p.fecha, hasta)) {
+          const h = Math.max(0, minutos(hasta) - minutos(desde)) / 60, cg = congCorta(p.congregacion) || 'Sin congregación';
+          R.uids.add(p.uid); R.horas += h;
+          const g = R.cong[cg] = R.cong[cg] || { uids: new Set(), horas: 0 }; g.uids.add(p.uid); g.horas += h;
+        }
+      } else if (p.estado === 'pendiente' && termino(p.fecha, p.hasta || ((c.turnos || {})[p.tid] || {}).hasta)) R.sinConf++;
+      else if (p.estado === 'rechazado') R.rech++;
+    });
+    ents.forEach(e => {
+      if (!enP(e.fecha)) return;
+      const pto = ((c.turnos || {})[e.tid] || {}).punto;
+      Object.keys(e.items || {}).forEach(x => { const n = Math.max(0, +e.items[x] || 0); R.pubs[x] = (R.pubs[x] || 0) + n; R.pubsTot += n; if (pto) R.pubsPto[pto] = (R.pubsPto[pto] || 0) + n; });
+    });
+    return R;
+  }
+  const barra = (p, oro) => `<span class="inf-bar" aria-hidden="true"><i${oro ? ' class="g"' : ''} style="width:${Math.max(0, Math.min(100, p))}%"></i></span>`;
+  const fila = (izq, der, extra) => `<div class="inf-r"><span class="l">${izq}</span>${extra || ''}${der}</div>`;
+  const kpisHTML = (ks) => `<div class="kpis inf-k">${ks.map(([v, l], i) => `<div class="kpi${i === 0 ? ' hl' : ''}"><b class="num">${v}</b><span>${l}</span></div>`).join('')}</div>`;
+  function congFilas(cong, max) {
+    const l = Object.keys(cong).map(k => ({ k, n: cong[k].uids.size, h: cong[k].horas })).sort((x, y) => y.h - x.h || x.k.localeCompare(y.k));
+    const top = l.slice(0, max), resto = l.slice(max);
+    if (resto.length) top.push({ k: `Otras (${resto.length})`, n: resto.reduce((s, x) => s + x.n, 0), h: resto.reduce((s, x) => s + x.h, 0) });
+    return top;
+  }
+  function pubFilas(R, max) {
+    const l = Object.keys(R.pubs).map(x => ({ k: pubNombre(x), n: R.pubs[x] })).sort((x, y) => y.n - x.n);
+    const top = l.slice(0, max), resto = l.slice(max);
+    if (resto.length) top.push({ k: `Otras (${resto.length})`, n: resto.reduce((s, x) => s + x.n, 0) });
+    return top;
+  }
+  // Informe de una campaña: datos de cálculo listos para pantalla, WhatsApp y PDF
+  function infCampana(c) {
+    const k = S.coord.infP || 'toda', [a, b] = periodoInf(k, c);
+    const R = calcInforme(c, Object.values(S.coord.pedidos || {}), Object.values(S.coord.ent || {}), a, b);
+    const ini = c.desde > a ? c.desde : a, fin = c.hasta < b ? c.hasta : b;
+    const canc = Object.values(S.coord.aud || {}).filter(x => x.tipo === 'cancelo' && x.cid === c.id).filter(x => { const f = fechaDe(x.at); return f && f >= ini && f <= fin; }).length;
+    const probs = Object.values(S.coord.prob || {}).filter(x => { const f = fechaDe(x.at); return f && f >= ini && f <= fin; });
+    const fr = Object.values(R.fr).filter(f => f.veces >= 2);
+    const pn = (f) => `${((c.puntos || {})[f.punto] || {}).nombre || 'Punto'} · ${DOW[f.w].toLowerCase()} ${fmtHora(f.desde)} a ${fmtHora(f.hasta)}`;
+    const dificiles = fr.filter(f => f.llenas / f.veces < 0.67).sort((x, y) => x.llenas / x.veces - y.llenas / y.veces || y.veces - x.veces).slice(0, 4).map(f => ({ t: pn(f), s: `Completo ${f.llenas} de ${f.veces} veces`, p: pctOf(f.llenas, f.veces) }));
+    const llenos = fr.filter(f => f.llenas === f.veces).sort((x, y) => y.veces - x.veces).slice(0, 3).map(pn);
+    const sem = Object.keys(R.sem).sort().map(s => ({ t: `Semana del ${diaCorto(s)}`, p: pctOf(R.sem[s].cub, R.sem[s].lug) }));
+    const ptos = Object.keys(R.pubsPto).map(p => ({ k: ((c.puntos || {})[p] || {}).nombre || 'Punto', n: R.pubsPto[p] })).sort((x, y) => y.n - x.n);
+    return { k, a: ini, b: fin, R, canc, probs, dificiles, llenos, sem, ptos, cong: congFilas(R.cong, 5), pubs: pubFilas(R, 6), rep: Object.values(c.carritos || {}).filter(x => x.estado === 'rep').length };
+  }
+  function coordInforme(c) {
+    const I0 = infCampana(c), R = I0.R;
+    const seg = [['toda', 'Toda la campaña'], ['mes', 'Este mes'], ['semana', 'Esta semana']];
+    let h = `<div class="seg2 infp" role="group" aria-label="Período">${seg.map(([x, l]) => `<button type="button" data-infp="${x}" class="${I0.k === x ? 'on' : ''}" aria-pressed="${I0.k === x}">${l}</button>`).join('')}</div>`;
+    if (!R.turnos) return h + `<div class="card"><div class="empty">${c.desde > hoy() ? 'La campaña todavía no empezó. El informe se arma con los turnos que ya pasaron.' : I0.a > I0.b ? 'La campaña no tiene días en este período.' : 'En este período todavía no terminó ningún turno.'}</div></div>`;
+    h += kpisHTML([[pctOf(R.cub, R.lug) + '%', 'lugares cubiertos'], [nTxt(R.uids.size), R.uids.size === 1 ? 'hermano participó' : 'hermanos participaron'], [horasTxt(R.horas), 'de predicación']]);
+    h += '<p class="inf-nota">Cuenta los turnos que ya pasaron. Las horas salen de los turnos confirmados: la app no registra si cada hermano fue.</p>';
+    if (I0.sem.length > 1) h += '<div class="sec">Cobertura por semana</div><div class="card inf-c">' + I0.sem.map(s => fila(s.t, `<b class="n">${s.p}%</b>`, barra(s.p))).join('') + '</div>';
+    if (I0.dificiles.length || I0.llenos.length) {
+      h += '<div class="sec">Horarios que cuesta cubrir</div><div class="card inf-c">';
+      h += I0.dificiles.length ? I0.dificiles.map(d => fila(`<b>${esc(d.t)}</b><small>${d.s}</small>`, '', barra(d.p, true))).join('') : '<p class="inf-p">Ningún horario quedó corto más de una vez.</p>';
+      if (I0.llenos.length) h += `<p class="inf-p">Siempre completos: ${I0.llenos.map(esc).join(' · ')}.</p>`;
+      h += '</div>';
+    }
+    if (I0.cong.length) h += '<div class="sec">Participación por congregación</div><div class="card inf-c">' + I0.cong.map(g => fila(esc(g.k), `<b class="n">${horasTxt(g.h)}</b>`, `<span class="s">${g.n} ${g.n === 1 ? 'hermano' : 'hermanos'}</span>`)).join('') + '</div>';
+    h += `<div class="sec">Pedidos</div><div class="card inf-c inf-g4"><div><b class="num">${nTxt(R.conf)}</b><span>confirmados</span></div><div><b class="num">${nTxt(R.manual)}</b><span>anotados por un coordinador</span></div><div><b class="num">${nTxt(I0.canc)}</b><span>cancelados por el hermano</span></div><div><b class="num">${nTxt(R.sinConf)}</b><span>quedaron sin confirmar</span></div></div>`;
+    if (R.pubsTot) {
+      const mx = I0.pubs.length ? I0.pubs[0].n : 1;
+      h += `<div class="sec">Publicaciones dejadas · ${nTxt(R.pubsTot)}</div><div class="card inf-c">` + I0.pubs.map(p => fila(esc(p.k), `<b class="n">${nTxt(p.n)}</b>`, barra(pctOf(p.n, mx)))).join('');
+      if (I0.ptos.length > 1) h += `<p class="inf-p">Por punto: ${I0.ptos.map(p => `${esc(p.k)} ${nTxt(p.n)}`).join(' · ')}.</p>`;
+      h += '</div>';
+    }
+    if (conMant(c)) {
+      const res = I0.probs.filter(x => x.estado === 'resuelto').length;
+      h += `<div class="sec">Carritos</div><div class="card inf-c"><p class="inf-p" style="margin:0"><b>${I0.probs.length === 1 ? '1 problema informado' : I0.probs.length + ' problemas informados'}</b>${I0.probs.length ? ` · ${res === 1 ? '1 resuelto' : res + ' resueltos'}` : ''}${I0.rep ? `<br>${I0.rep === 1 ? '1 carrito' : I0.rep + ' carritos'} en reparación ahora` : ''}</p></div>`;
+    }
+    h += `<div class="inf-acts"><button type="button" class="btn" data-infwa>${I('chat')}WhatsApp</button><button type="button" class="btn alt" data-infpdf>${I('down')}PDF</button></div><p class="inf-nota" style="margin-top:8px">Para mandar al comité de servicio. El informe no lleva nombres ni celulares.</p>`;
+    return h;
+  }
+  function textoInforme(c) {
+    const I0 = infCampana(c), R = I0.R;
+    if (!R.turnos) return '';
+    let t = `*Informe PPAM · ${c.nombre}*${c.ciudad ? ' (' + c.ciudad + ')' : ''}\n${cap(periodoTxt(I0.a, I0.b))}\n\n`;
+    t += `Lugares cubiertos: ${pctOf(R.cub, R.lug)}%\nHermanos que participaron: ${R.uids.size}\nHoras de predicación: ${horasTxt(R.horas)}\n`;
+    if (I0.cong.length) t += '\n*Por congregación*\n' + I0.cong.map(g => `${g.k}: ${horasTxt(g.h)} (${g.n} ${g.n === 1 ? 'hermano' : 'hermanos'})`).join('\n') + '\n';
+    if (I0.dificiles.length) t += '\n*Horarios que cuesta cubrir*\n' + I0.dificiles.map(d => `${d.t}: ${d.s.toLowerCase()}`).join('\n') + '\n';
+    t += `\n*Pedidos*\nConfirmados: ${R.conf} · Anotados por un coordinador: ${R.manual} · Cancelados: ${I0.canc} · Sin confirmar: ${R.sinConf}\n`;
+    if (R.pubsTot) t += `\n*Publicaciones dejadas: ${R.pubsTot}*\n` + I0.pubs.map(p => `${p.k}: ${p.n}`).join('\n') + '\n';
+    return t + '\n_Cuenta los turnos que ya pasaron. Sin nombres de hermanos._';
+  }
+  // Ventana para imprimir o guardar como PDF (la misma forma para los dos informes)
+  function imprimirInforme(titulo, sub, kpis, secs) {
+    const w = window.open('', '_blank');
+    if (!w) { toast('El navegador bloqueó la ventana para imprimir. Permitila y probá de nuevo.'); return; }
+    const tabla = (s) => `<h2>${esc(s.t)}</h2><table>${s.cab ? `<thead><tr>${s.cab.map(x => `<th>${esc(x)}</th>`).join('')}</tr></thead>` : ''}<tbody>${s.filas.map(r => `<tr>${r.map(x => `<td>${esc(String(x))}</td>`).join('')}</tr>`).join('')}</tbody></table>${s.nota ? `<p class="n">${esc(s.nota)}</p>` : ''}`;
+    w.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>${esc(titulo)}</title><style>body{font:13px/1.4 system-ui,sans-serif;color:#1d2622;margin:24px}h1{font-size:19px;margin:0 0 2px;color:#12433F}.sub{color:#5F6A74;margin:0 0 14px}.k{display:flex;gap:10px;margin:0 0 6px}.k div{flex:1;border:1px solid #ccc;border-radius:8px;padding:8px 10px}.k b{display:block;font-size:18px;color:#12433F}h2{font-size:14px;margin:18px 0 6px;color:#12433F}table{width:100%;border-collapse:collapse}th,td{border:1px solid #ccc;padding:5px 7px;text-align:left}th{background:#f1f4f3}td:not(:first-child),th:not(:first-child){text-align:right}.n{color:#5F6A74;font-size:12px;margin:6px 0 0}.pie{color:#5F6A74;font-size:11px;margin-top:22px}</style></head><body><h1>${esc(titulo)}</h1><p class="sub">${esc(sub)}</p><div class="k">${kpis.map(([v, l]) => `<div><b>${esc(String(v))}</b>${esc(l)}</div>`).join('')}</div>${secs.filter(s => s.filas.length).map(tabla).join('')}<p class="pie">PPAM Entre Ríos · generado el ${esc(fmtDia(hoy()))}. Cuenta los turnos que ya pasaron; las horas salen de los turnos confirmados. Sin nombres de hermanos.</p></body></html>`);
+    w.document.close(); w.focus(); setTimeout(() => { try { w.print(); } catch (e) { /* nada */ } }, 300);
+  }
+  function pdfInforme(c) {
+    const I0 = infCampana(c), R = I0.R;
+    imprimirInforme(`Informe PPAM · ${c.nombre}`, `${c.ciudad ? c.ciudad + ' · ' : ''}${periodoTxt(I0.a, I0.b)}`,
+      [[pctOf(R.cub, R.lug) + '%', 'lugares cubiertos'], [R.uids.size, 'hermanos participaron'], [horasTxt(R.horas), 'de predicación']],
+      [{ t: 'Cobertura por semana', cab: ['Semana', 'Cubierto'], filas: I0.sem.map(s => [s.t, s.p + '%']) },
+        { t: 'Horarios que cuesta cubrir', cab: ['Horario', 'Completo'], filas: I0.dificiles.map(d => [d.t, d.s.replace('Completo ', '')]), nota: I0.llenos.length ? 'Siempre completos: ' + I0.llenos.join(' · ') : '' },
+        { t: 'Participación por congregación', cab: ['Congregación', 'Hermanos', 'Horas'], filas: I0.cong.map(g => [g.k, g.n, horasTxt(g.h)]) },
+        { t: 'Pedidos', filas: [['Confirmados', R.conf], ['Anotados por un coordinador', R.manual], ['Cancelados por el hermano', I0.canc], ['Quedaron sin confirmar', R.sinConf]] },
+        { t: 'Publicaciones dejadas · ' + R.pubsTot, cab: ['Publicación', 'Cantidad'], filas: R.pubsTot ? I0.pubs.map(p => [p.k, p.n]) : [], nota: I0.ptos.length > 1 ? 'Por punto: ' + I0.ptos.map(p => p.k + ' ' + p.n).join(' · ') : '' }]);
+  }
+  function bindInforme(c) {
+    app0().querySelectorAll('[data-infp]').forEach(b => b.addEventListener('click', () => { S.coord.infP = b.dataset.infp; renderCoord(); }));
+    const wa = app0().querySelector('[data-infwa]'); if (wa) wa.addEventListener('click', () => { const t = textoInforme(c); if (t) compartir(t); });
+    const pdf = app0().querySelector('[data-infpdf]'); if (pdf) pdf.addEventListener('click', () => pdfInforme(c));
+  }
+
+  /* Informe de la PPAM (administración): todas las campañas del período. Se calcula al abrirlo, no en vivo. */
+  async function datosInf(cid) {
+    S.infCache = S.infCache || {};
+    const x = S.infCache[cid]; if (x && Date.now() - x.t < 10 * 60e3) return x;
+    const [qp, qe] = await Promise.all([S.db.collection('pedidos').where('cid', '==', cid).get(), S.db.collection('entregas').where('cid', '==', cid).get().catch(() => null)]);
+    const peds = [], ents = []; qp.forEach(d => peds.push(d.data())); if (qe) qe.forEach(d => ents.push(d.data()));
+    return (S.infCache[cid] = { t: Date.now(), peds, ents });
+  }
+  function infPPAM(datos, a, b) {
+    const filas = [], uids = new Set(), cong = {}, ciu = {}, mes = {};
+    let lug = 0, cub = 0, horas = 0, pubs = 0;
+    datos.forEach(({ c, d }) => {
+      const R = calcInforme(c, d.peds, d.ents, a, b); if (!R.turnos) return;
+      filas.push({ c, R });
+      R.uids.forEach(u => uids.add(u)); lug += R.lug; cub += R.cub; horas += R.horas; pubs += R.pubsTot;
+      Object.keys(R.cong).forEach(k => { const g = cong[k] = cong[k] || { uids: new Set(), horas: 0 }; R.cong[k].uids.forEach(u => g.uids.add(u)); g.horas += R.cong[k].horas; });
+      const ck = c.ciudad || 'Sin ciudad', z = ciu[ck] = ciu[ck] || { camps: 0, uids: new Set(), horas: 0 }; z.camps++; R.uids.forEach(u => z.uids.add(u)); z.horas += R.horas;
+      Object.keys(R.mes).forEach(m => { const x = mes[m] = mes[m] || { lug: 0, cub: 0 }; x.lug += R.mes[m].lug; x.cub += R.mes[m].cub; });
+    });
+    filas.sort((x, y) => String(x.c.desde).localeCompare(String(y.c.desde)));
+    const conH = new Set(Object.keys(cong).filter(k => cong[k].horas > 0));
+    const sinPart = [...new Set((S.publico.congregaciones || []).map(congCorta))].filter(k => k && !conH.has(k)).sort((x, y) => x.localeCompare(y));
+    return { filas, uids, cong, ciu, mes, lug, cub, horas, pubs, conH, sinPart };
+  }
+  async function abrirInformePPAM() {
+    S.infG = S.infG || { k: 'anio', a: '', b: '' };
+    const ov = sheet('<div class="inf-body"><div class="empty">Cargando…</div></div>'); ov.classList.add('infov');
+    let G = null, rango = null, n = 0;
+    const pinta = async () => {
+      const yo = ++n, st = S.infG, body = ov.querySelector('.inf-body'); if (!body) return;
+      let [a, b] = st.k === 'elegir' ? [st.a || hoy().slice(0, 8) + '01', st.b || hoy()] : periodoInf(st.k);
+      if (a > b) [a, b] = [b, a];
+      const seg = [['mes', 'Este mes'], ['anio', 'Este año'], ['anioant', 'Año pasado'], ['elegir', 'Elegir fechas']];
+      let h = `<h3>Informe de la PPAM</h3><p class="hint">Todas las campañas de Entre Ríos · ${esc(periodoTxt(a, b))}</p><div class="seg2 infp" role="group" aria-label="Período">${seg.map(([x, l]) => `<button type="button" data-infg="${x}" class="${st.k === x ? 'on' : ''}" aria-pressed="${st.k === x}">${l}</button>`).join('')}</div>`;
+      if (st.k === 'elegir') h += `<div class="two"><div class="fld"><label for="infA">Desde</label><input type="date" id="infA" value="${esc(a)}"></div><div class="fld"><label for="infB">Hasta</label><input type="date" id="infB" value="${esc(b)}"></div></div>`;
+      const cs = Object.values(S.campanas).filter(c => c.desde && c.hasta && c.desde <= b && c.hasta >= a && Object.keys(c.turnos || {}).length);
+      if (!cs.length) { body.innerHTML = h + '<div class="card"><div class="empty">No hay campañas con turnos en este período.</div></div><button type="button" class="btn alt" data-cerrar>Cerrar</button>'; return; }
+      body.innerHTML = h + '<div class="empty">Calculando…</div>';
+      let datos;
+      try { datos = await Promise.all(cs.map(async c => ({ c, d: await datosInf(c.id) }))); }
+      catch (e) { if (yo !== n) return; console.error(e); registrarError('aviso', 'Informe PPAM: ' + String(e.code || e.message || e)); body.innerHTML = h + `<div class="empty">No se pudo armar el informe. Revisá la conexión y probá de nuevo.</div><button type="button" class="btn alt" data-cerrar>Cerrar</button>`; return; }
+      if (yo !== n || !document.body.contains(ov)) return;
+      G = infPPAM(datos, a, b); rango = [a, b];
+      if (!G.filas.length) { body.innerHTML = h + '<div class="card"><div class="empty">En este período todavía no terminó ningún turno.</div></div><button type="button" class="btn alt" data-cerrar>Cerrar</button>'; return; }
+      h += kpisHTML([[G.filas.length, G.filas.length === 1 ? 'campaña' : 'campañas'], [nTxt(G.uids.size), 'hermanos participaron'], [horasTxt(G.horas), 'de predicación']]);
+      h += kpisHTML([[pctOf(G.cub, G.lug) + '%', 'lugares cubiertos'], [nTxt(G.pubs), 'publicaciones dejadas'], [G.conH.size, G.conH.size === 1 ? 'congregación' : 'congregaciones']]).replace('kpi hl', 'kpi');
+      h += '<p class="inf-nota">Cuenta los turnos que ya pasaron. Las horas salen de los turnos confirmados. Solo números: sin nombres de hermanos.</p>';
+      const ms = Object.keys(G.mes).sort();
+      if (ms.length > 1) h += `<div class="sec">Cobertura mes a mes</div><div class="card inf-c"><div class="inf-cols">${ms.map(m => { const p = pctOf(G.mes[m].cub, G.mes[m].lug); return `<div class="col"><b class="num">${p}%</b><i style="height:${Math.max(4, Math.round(p * 0.9))}px"></i><span>${MES[+m.slice(5, 7) - 1].slice(0, 3)}</span></div>`; }).join('')}</div></div>`;
+      h += '<div class="sec">Campañas</div><div class="card inf-c">' + G.filas.map(({ c, R }) => { const p = pctOf(R.cub, R.lug); return `<div class="inf-r inf-camp"><span class="l"><b>${esc(c.nombre)}</b><small>${esc([c.ciudad, campRango(c)].filter(Boolean).join(' · '))}</small></span>${barra(p, p < 70)}<b class="n">${p}%</b><small class="inf-sub">${R.uids.size} ${R.uids.size === 1 ? 'hermano' : 'hermanos'} · ${horasTxt(R.horas)}${R.pubsTot ? ' · ' + nTxt(R.pubsTot) + ' publicaciones' : ''}</small></div>`; }).join('') + '</div>';
+      const cius = Object.keys(G.ciu).sort((x, y) => G.ciu[y].horas - G.ciu[x].horas);
+      if (cius.length > 1) h += '<div class="sec">Por ciudad</div><div class="card inf-c">' + cius.map(k => { const z = G.ciu[k]; return fila(esc(k), `<b class="n">${horasTxt(z.horas)}</b>`, `<span class="s">${z.camps} ${z.camps === 1 ? 'campaña' : 'campañas'} · ${z.uids.size} ${z.uids.size === 1 ? 'hermano' : 'hermanos'}</span>`); }).join('') + '</div>';
+      const cg = congFilas(G.cong, 99);
+      h += '<div class="sec">Por congregación</div><div class="card inf-c">' + cg.map(g => fila(esc(g.k), `<b class="n">${horasTxt(g.h)}</b>`, `<span class="s">${g.n} ${g.n === 1 ? 'hermano' : 'hermanos'}</span>`)).join('');
+      if (G.sinPart.length) h += `<details class="inf-det"><summary>Sin participación en este período: <b>${G.sinPart.length}</b></summary><p class="inf-p">${G.sinPart.map(esc).join(' · ')}</p></details>`;
+      h += `</div><div class="inf-acts"><button type="button" class="btn" data-infgpdf>${I('down')}Descargar PDF</button></div><button type="button" class="btn alt" data-cerrar style="margin-top:8px">Cerrar</button>`;
+      body.innerHTML = h;
+    };
+    ov.addEventListener('click', (e) => {
+      const bt = e.target.closest('[data-infg],[data-infgpdf]'); if (!bt) return;
+      e.stopPropagation();
+      if (bt.dataset.infg) { S.infG.k = bt.dataset.infg; pinta(); return; }
+      if (G && rango) { const [a, b] = rango; imprimirInforme('Informe de la PPAM Entre Ríos', periodoTxt(a, b),
+        [[G.filas.length, G.filas.length === 1 ? 'campaña' : 'campañas'], [G.uids.size, 'hermanos participaron'], [horasTxt(G.horas), 'de predicación'], [pctOf(G.cub, G.lug) + '%', 'lugares cubiertos'], [G.pubs, 'publicaciones dejadas']],
+        [{ t: 'Cobertura mes a mes', cab: ['Mes', 'Cubierto'], filas: Object.keys(G.mes).sort().map(m => [cap(MES[+m.slice(5, 7) - 1]) + ' ' + m.slice(0, 4), pctOf(G.mes[m].cub, G.mes[m].lug) + '%']) },
+          { t: 'Campañas', cab: ['Campaña', 'Ciudad', 'Cubierto', 'Hermanos', 'Horas', 'Publicaciones'], filas: G.filas.map(({ c, R }) => [c.nombre, c.ciudad || '', pctOf(R.cub, R.lug) + '%', R.uids.size, horasTxt(R.horas), R.pubsTot]) },
+          { t: 'Por ciudad', cab: ['Ciudad', 'Campañas', 'Hermanos', 'Horas'], filas: Object.keys(G.ciu).map(k => [k, G.ciu[k].camps, G.ciu[k].uids.size, horasTxt(G.ciu[k].horas)]) },
+          { t: 'Por congregación', cab: ['Congregación', 'Hermanos', 'Horas'], filas: congFilas(G.cong, 99).map(g => [g.k, g.n, horasTxt(g.h)]), nota: G.sinPart.length ? 'Sin participación en este período: ' + G.sinPart.join(' · ') : '' }]); }
+    });
+    ov.addEventListener('change', (e) => { if (e.target.id === 'infA' || e.target.id === 'infB') { S.infG.a = (ov.querySelector('#infA') || {}).value || ''; S.infG.b = (ov.querySelector('#infB') || {}).value || ''; if (S.infG.a && S.infG.b) pinta(); } });
+    pinta();
+  }
+  return { abrirInformePPAM, editarDeposito, menuPersona, listaCompleta, fichaCarrito, renderHermanos, renderCoord, renderAdmin, renderSoporte, anotarHermano, restaurar, abrirHistorialGeneral, cambiarEstado, textoVoluntarios, textoDia, copiarHorarios, editarPunto, editarTurno, nuevaCampana, editarCoordinadores, cambiarReporte, abrirBuscadorCoord };
 };

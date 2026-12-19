@@ -1654,6 +1654,39 @@ const SEED = {
     check('sin errores (depósitos, hermano)', h.errs.length === 0, h.errs);
     Object.keys(SEED).forEach(x => delete SEED[x]); Object.assign(SEED, S0);
   }
+  {
+    console.log('\nInformes de campaña y de la PPAM (v62)');
+    const S0 = JSON.parse(JSON.stringify(SEED));
+    const T = { t1: ['p1', '08:00', '10:00'], t2: ['p1', '10:00', '12:00'] };
+    const P = (f, tid, uid, n, cong, extra) => { SEED[`pedidos/parana-terminal__${f}__${tid}__${uid}`] = Object.assign({ cid: 'parana-terminal', fecha: f, tid, punto: T[tid][0], desde: T[tid][1], hasta: T[tid][2], uid, nombre: n, apellido: 'Prueba', congregacion: cong, celular: '343 400-1111', estado: 'confirmado', creado: '2026-09-20T10:00:00Z' }, extra || {}); };
+    P('2026-10-01', 't1', 'u-juan', 'Juan', 'Paraná Centro (Paraná)');
+    P('2026-10-01', 't1', 'u-rosa', 'Rosa', 'San Martín (Concordia)');
+    P('2026-10-02', 't2', 'u-juan', 'Juan', 'Paraná Centro (Paraná)', { manual: true });
+    P('2026-10-05', 't1', 'u-pepe', 'Pepe', 'Paraná Centro (Paraná)', { estado: 'pendiente' });
+    SEED['entregas/parana-terminal__2026-10-01__t1'] = { cid: 'parana-terminal', fecha: '2026-10-01', tid: 't1', k: 'k1', modo: 'qr', items: { pubx: 5 }, por: 'u-juan', at: '2026-10-01T10:05:00Z' };
+    const k = await open([{ uid: 'u-adm', email: 'admin@x.com', displayName: 'Admin' }], '#/coord/parana-terminal', { reloj: '2026-10-10T20:00:00-03:00' }); await entrar(k, 400);
+    check('Coordinación: pestaña "Informe" entre Pedidos y Ajustes', await k.evaluate(() => [...document.querySelectorAll('.tabs button')].map(x => x.dataset.tab).join() === 'dia,cobertura,pedidos,informe,config'));
+    await k.click('[data-tab="informe"]'); await k.waitForTimeout(200);
+    const inf = await text(k, '#app');
+    check('informe: lugares cubiertos, 2 hermanos y 6 h (solo turnos que ya pasaron)', /\d+%\s*lugares cubiertos\s*2\s*hermanos participaron\s*6 h\s*de predicación/.test(inf), inf);
+    check('informe: por congregación, con horas y sin nombres de hermanos', /Paraná Centro\s*1 hermano\s*4 h/.test(inf) && /San Martín\s*1 hermano\s*2 h/.test(inf) && !/Juan|Rosa|Pepe|343 400/.test(inf), inf);
+    check('informe: pedidos (3 confirmados, 1 anotado por un coordinador, 1 sin confirmar)', /3\s*confirmados\s*1\s*anotados por un coordinador\s*0\s*cancelados por el hermano\s*1\s*quedaron sin confirmar/.test(inf), inf);
+    check('informe: publicaciones dejadas', /Publicaciones dejadas · 5/.test(inf), inf);
+    await k.click('[data-infwa]'); await k.waitForTimeout(80);
+    check('informe: WhatsApp con el resumen y sin nombres', await k.evaluate(() => window.__opened.some(u => { const t = decodeURIComponent(u); return /wa\.me\/\?text=/.test(u) && /Informe PPAM · Terminal de ómnibus/.test(t) && /Hermanos que participaron: 2/.test(t) && !/Juan|Rosa/.test(t); })));
+    await k.click('[data-infp="semana"]'); await k.waitForTimeout(150);
+    check('informe: "Esta semana" queda elegida', await k.evaluate(() => document.querySelector('[data-infp="semana"]').getAttribute('aria-pressed') === 'true'));
+    check('sin errores (informe de campaña)', k.errs.length === 0, k.errs);
+    await k.evaluate(() => { location.hash = '#/admin'; }); await k.waitForTimeout(400);
+    await k.click('[data-infppam]'); await k.waitForTimeout(500);
+    const g = await text(k, '.infov .sheet');
+    check('Administración: informe de la PPAM con totales, campañas y congregaciones', /Informe de la PPAM/.test(g) && /2\s*hermanos participaron/.test(g) && /6 h\s*de predicación/.test(g) && /Terminal de ómnibus/.test(g) && /Paraná Centro/.test(g), g);
+    check('informe de la PPAM: solo números, sin nombres de hermanos', !/Juan|Rosa|Pepe|343 400/.test(g));
+    await k.click('[data-infg="mes"]'); await k.waitForTimeout(300);
+    check('informe de la PPAM: cambiar el período', await k.evaluate(() => document.querySelector('[data-infg="mes"]').getAttribute('aria-pressed') === 'true'));
+    check('sin errores (informe de la PPAM)', k.errs.length === 0, k.errs);
+    Object.keys(SEED).forEach(x => delete SEED[x]); Object.assign(SEED, S0);
+  }
   await b.close(); console.log(`\n${ok} OK, ${bad} fallaron`);
   process.exitCode = bad ? 1 : 0;
 })();
