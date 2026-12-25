@@ -1202,7 +1202,7 @@ const SEED = {
     check('Coordinar: tarjeta con habilitados, sin entrar, los que usaban Google y el aviso', /Hermanos habilitados\s*1 aviso[\s\S]*habilitados · 2 todavía no entraron · 2 usaban Google/.test(await text(k, '.hcard')), await text(k, '.hcard'));
     await k.click('.hcard'); await k.waitForTimeout(300);
     let tk = await text(k, '#app');
-    check('lista: aviso, "Todavía no entraron", "Usaban la página con Google" (también sin turnos por delante) y "Habilitados"', /Ana Benítez entró desde otro celular[\s\S]*Todavía no entraron[\s\S]*Luis Gómez[\s\S]*Marta Gómez[\s\S]*Usaban la página con Google[\s\S]*Elsa Vieja[\s\S]*1 turno[\s\S]*Habilitados[\s\S]*Ana Benítez/.test(tk) && /Usaban la página con Google\s*2[\s\S]*Hugo Prueba[\s\S]*Habilitados/.test(tk) && /Hermanos habilitados/.test(await text(k, '#tbTitle')), tk);
+    check('lista: "Todavía no entraron", "Usaban la página con Google" (también sin turnos por delante), "Habilitados" y el aviso plegado al final', !/entró desde otro celular/.test(tk) && /Habilitados[\s\S]*Avisos de celular nuevo \(1\)/.test(tk) && /Todavía no entraron[\s\S]*Luis Gómez[\s\S]*Marta Gómez[\s\S]*Usaban la página con Google[\s\S]*Elsa Vieja[\s\S]*1 turno[\s\S]*Habilitados[\s\S]*Ana Benítez/.test(tk) && /Usaban la página con Google\s*2[\s\S]*Hugo Prueba[\s\S]*Habilitados/.test(tk) && /Hermanos habilitados/.test(await text(k, '#tbTitle')), tk);
     await k.click('[data-hquitar="u-prueba"]'); await k.waitForTimeout(150);
     check('la ✕ pide confirmar y aclara que no se borra nada', /¿Quitar a Hugo Prueba de esta lista\?[\s\S]*no se borran/.test(await text(k, '.sheet')) && await k.evaluate(() => !window.__store['descartados/u-prueba']));
     await k.click('#qOk'); await k.waitForTimeout(250);
@@ -1212,8 +1212,10 @@ const SEED = {
     await k.fill('#hBus', 'marta'); await k.waitForTimeout(400);
     check('el buscador filtra por nombre', /Marta Gómez/.test(await text(k, '#app')) && !/Luis Gómez|Ana Benítez/.test(await text(k, '#app')));
     await k.fill('#hBus', ''); await k.waitForTimeout(400);
+    await k.click('.havisos summary'); await k.waitForTimeout(80);
+    check('al abrir "Avisos de celular nuevo" se ve el aviso con "Ver" y "Ya está"', /Ana Benítez entró desde otro celular[\s\S]*Ver a Ana[\s\S]*Ya está, fue Ana/.test(await text(k, '.havisos')));
     await k.click('[data-hok="h-ana2"]'); await k.waitForTimeout(200);
-    check('"Ya está, fue ella" saca el aviso', await k.evaluate(() => window.__store['hermanos/h-ana2'].aviso === false) && !/entró desde otro celular/.test(await text(k, '#app')));
+    check('"Ya está, fue ella" saca el aviso', await k.evaluate(() => window.__store['hermanos/h-ana2'].aviso === false) && !/entró desde otro celular|Avisos de celular nuevo/.test(await text(k, '#app')));
     await k.click('[data-hnuevo]'); await k.waitForTimeout(150);
     await k.fill('#hNom', 'Raúl'); await k.fill('#hApe', 'Schmidt'); await k.selectOption('#hCong', 'Paraná Centro (Paraná)'); await k.fill('#hCel', '0343 15 444-1111');
     await k.click('#hGo'); await k.waitForTimeout(100);
@@ -1685,6 +1687,57 @@ const SEED = {
     await k.click('[data-infg="mes"]'); await k.waitForTimeout(300);
     check('informe de la PPAM: cambiar el período', await k.evaluate(() => document.querySelector('[data-infg="mes"]').getAttribute('aria-pressed') === 'true'));
     check('sin errores (informe de la PPAM)', k.errs.length === 0, k.errs);
+    Object.keys(SEED).forEach(x => delete SEED[x]); Object.assign(SEED, S0);
+  }
+  {
+    console.log('\nVolver a entrar: pegar el link, "Hola de nuevo" y sin señal (v63)');
+    const S0 = JSON.parse(JSON.stringify(SEED));
+    SEED['hermanos/h-ines'] = { nombre: 'Inés', apellido: 'Ruiz', congregacion: 'Crespo Sur (Crespo)', celular: '343 412-9999', cod: 'INES0001', creado: '2026-09-29T10:00:00Z', por: 'coord@x.com' };
+    SEED['links/INES0001'] = { hid: 'h-ines', nombre: 'Inés', congregacion: 'Crespo Sur (Crespo)' };
+    // Un celular que nunca entró: el cartel de siempre, con el campo para pegar el link
+    const v = await open([], '', { cerrado: true });
+    let t = await text(v, '#app');
+    check('pantalla de entrada: "¿Tenés tu link? Pegalo acá"', /tocá el link que te mandó por WhatsApp/.test(t) && /¿Tenés tu link\? Pegalo acá/.test(t) && !!(await v.$('#pgCod')), t);
+    await v.fill('#pgCod', 'hola, no sé'); await v.click('#pgForm button[type="submit"]'); await v.waitForTimeout(100);
+    check('un texto que no es un link avisa y no sale de la pantalla', await v.evaluate(() => !document.getElementById('pgErr').hidden) && !/cod=/.test(await v.evaluate(() => location.hash)));
+    check('alguien que nunca entró no queda anotado en los errores', await v.evaluate(() => !Object.keys(window.__store).some(k => k.startsWith('errores/'))));
+    await v.fill('#pgCod', 'Hola Inés, este es tu link: https://ppam-entre-rios.web.app/#/?cod=INES0001 ¡No lo compartas!'); await v.click('#pgForm button[type="submit"]'); await v.waitForTimeout(400);
+    t = await text(v, '#app');
+    check('pegar el mensaje de WhatsApp con el link lleva a "Confirmar ingreso"', /¡Hola, Inés!/.test(t) && !!(await v.$('#cjOk')), t);
+    await v.click('#cjOk'); await v.waitForTimeout(500);
+    check('después de entrar, este celular recuerda solo el nombre para saludar', await v.evaluate(() => { try { const x = JSON.parse(localStorage.getItem('ppam-perfil-ingreso')); return x && x.n === 'Inés' && Object.keys(x).join() === 'n,f'; } catch (e) { return false; } }));
+    check('sin errores (pegar el link)', v.errs.length === 0, v.errs);
+    // El mismo celular perdió el acceso (por ejemplo, Safari borró los datos): "Hola de nuevo"
+    {
+      const cx = await b.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'America/Argentina/Buenos_Aires' });
+      await cx.clock.install({ time: new Date('2026-09-30T12:00:00-03:00') });
+      await cx.route(/gstatic|googleapis|openstreetmap|cdnjs|jsdelivr/, r => r.abort());
+      await cx.addInitScript(() => { window.__cerrado = true; try { localStorage.setItem('ppam-perfil-ingreso', JSON.stringify({ n: 'Inés', f: '2026-09-20' })); } catch (e) { /* nada */ } });
+      await cx.addInitScript(`(${mock.toString()})(${JSON.stringify(SEED)}, [])`);
+      const w = await cx.newPage(); w.errs = []; w.on('pageerror', e => w.errs.push(e.message));
+      await w.goto(FILE); await w.waitForTimeout(400);
+      const tw = await text(w, '#app');
+      check('si este celular ya había entrado: "Hola de nuevo, Inés" y que perdió el acceso', /Hola de nuevo, Inés/.test(tw) && /Este celular perdió tu acceso/.test(tw) && !!(await w.$('#pgCod')), tw);
+      const er = await w.evaluate(() => Object.entries(window.__store).filter(([k]) => k.startsWith('errores/')).map(([, x]) => x));
+      check('queda anotado para Soporte, sin datos personales', er.length === 1 && er[0].tipo === 'aviso' && /Pantalla de entrada: sin cuenta en este navegador · ya había entrado en este celular · desde el navegador/.test(er[0].msg) && !/Inés|343/.test(JSON.stringify(er[0])), er);
+      check('sin errores (hola de nuevo)', w.errs.length === 0, w.errs);
+      await cx.close();
+    }
+    // Sin señal al abrir: no dice "tocá el link", dice que no se pudo conectar
+    {
+      const cx = await b.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'America/Argentina/Buenos_Aires' });
+      await cx.clock.install({ time: new Date('2026-09-30T12:00:00-03:00') });
+      await cx.route(/gstatic|googleapis|openstreetmap|cdnjs|jsdelivr/, r => r.abort());
+      await cx.addInitScript(`(${mock.toString()})(${JSON.stringify(SEED)}, [])`);
+      await cx.addInitScript(() => { const db = window.__ppamMock.db, d0 = db.doc.bind(db); db.doc = (x) => { const r = d0(x); return String(x).startsWith('sesiones/') ? Object.assign({}, r, { get: async () => { throw Object.assign(new Error('Failed to get document because the client is offline.'), { code: 'unavailable' }); } }) : r; }; });
+      const w = await cx.newPage(); w.errs = []; w.on('pageerror', e => w.errs.push(e.message));
+      await w.goto(FILE); await w.waitForTimeout(400);
+      const tw = await text(w, '#app');
+      check('sin señal al revisar el acceso: "No pudimos conectarnos" y Reintentar (no "tocá el link")', /No pudimos conectarnos/.test(tw) && !/tocá el link/.test(tw) && !!(await w.$('#srRe')), tw);
+      check('sin señal también queda anotado para Soporte', await w.evaluate(() => Object.values(window.__store).some(x => x && x.tipo === 'aviso' && /sin conexión al revisar el acceso/.test(x.msg || ''))));
+      check('sin errores (sin señal)', w.errs.length === 0, w.errs);
+      await cx.close();
+    }
     Object.keys(SEED).forEach(x => delete SEED[x]); Object.assign(SEED, S0);
   }
   await b.close(); console.log(`\n${ok} OK, ${bad} fallaron`);

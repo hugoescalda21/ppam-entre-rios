@@ -9,6 +9,15 @@
 
 
 
+## Versión 63 — volver a entrar más fácil
+
+- Pantalla de entrada: **"¿Tenés tu link? Pegalo acá"**. Sirve el link entero, el mensaje de WhatsApp o solo el código. Lleva a la misma pantalla de siempre ("Confirmar ingreso" o "Entrar desde este celular"). Resuelve el ícono instalado en iPhone, que no recibe el acceso al tocar el link, y los celulares donde el link abre otro navegador.
+- Si ese celular ya había entrado antes: **"Hola de nuevo, Marta: este celular perdió tu acceso"**, en vez del cartel para quien nunca entró. Si la app se abrió desde el ícono, explica qué hacer (en iPhone: copiar el link y pegarlo).
+- **Sin señal ya no parece "sin acceso"**: si no se puede revisar el acceso, dice "No pudimos conectarnos · Reintentar".
+- Cada vez que alguien que ya había entrado (o que abre desde el ícono) queda en la pantalla de entrada, se anota en Reportes y errores el motivo, sin datos personales: sin cuenta o sin sesión en ese navegador, sin conexión, desde el ícono o el navegador, y el modelo de celular.
+- Cerrar sesión a propósito borra el saludo de este celular. No cambian las reglas: sin un link válido no entra nadie.
+- **Hermanos habilitados:** los avisos de "entró desde otro celular" ya no aparecen arriba de la lista. Quedan al final, plegados en "Avisos de celular nuevo (N)", y solo los de los últimos 30 días. "Ver" y "Ya está, fue…" funcionan igual.
+
 ## Versión 62 — informes de cada campaña y de la PPAM
 
 - Coordinación → nueva pestaña **Informe**, para toda la campaña, este mes o esta semana: lugares cubiertos, hermanos que participaron y horas de predicación; cobertura por semana; horarios que cuesta cubrir y los que siempre se completan; participación por congregación; pedidos (confirmados, anotados por un coordinador, cancelados y sin confirmar); publicaciones dejadas por tipo y por punto; problemas de los carritos. Se manda por WhatsApp o se guarda como PDF.

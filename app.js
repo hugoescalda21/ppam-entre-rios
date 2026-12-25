@@ -57,7 +57,7 @@
     admins: [], coordEmails: {}, pend: {}, pendUnsub: {},
     isSoporte: false, soporteEmails: [], sop: { reportes: {}, errores: {}, unsub: [], filtro: 'nuevo', detalle: false, limpio: false }, ultimoError: null
   };
-  const VERSION = '62';
+  const VERSION = '63';
   window.__ppam = S;   // para las pruebas
 
   function toast(msg) { if (/^No se pudo/.test(msg)) registrarError('aviso', msg); const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 2600); }
@@ -75,7 +75,7 @@
   function guardarPerfil(p) { const k = perfilKey(); if (!k) return; try { localStorage.setItem(k, JSON.stringify(p)); } catch (e) { /* nada */ } }
   // Cerrar sesión también borra la copia local de Firebase (pedidos con nombres y celulares que vio un coordinador).
   async function cerrarSesion() {
-    try { localStorage.removeItem('ppam-bus-rec'); } catch (e) { /* nada */ }
+    try { localStorage.removeItem('ppam-bus-rec'); localStorage.removeItem('ppam-perfil-ingreso'); } catch (e) { /* nada */ }
     await S.auth.signOut();
     if (window.__ppamMock) { go('#/'); return; }
     try { await S.db.terminate(); await S.db.clearPersistence(); } catch (e) { /* otra pestaña abierta: se borra la próxima vez */ }
@@ -127,15 +127,18 @@
     S.coord.unsub.forEach(f => f()); S.coord.unsub = []; S.coord.cid = null; S.coord.pedidos = {}; S.coord.cupos = {}; S.coord.aud = {};
     Object.keys(S.pendUnsub).forEach(k => { if (typeof S.pendUnsub[k] === 'function') S.pendUnsub[k](); }); S.pendUnsub = {}; S.pend = {};
     S.bus = { t: 0, peds: {}, cupos: {}, cargando: null };
-    if (!u) { S.acceso = 'no'; pararDatos(); }
+    S.motivo = '';
+    if (!u) { S.acceso = 'no'; S.motivo = 'sin cuenta en este navegador'; pararDatos(); }
     else if (u.isAnonymous) {
       // Celular de un hermano: ¿qué hermano es y sigue siendo este su celular?
-      let ses = null;
-      try { const d = await S.db.doc('sesiones/' + u.uid).get(); ses = d.exists ? d.data() : null; } catch (e) { /* sin sesión */ }
+      let ses = null, sinRed = false;
+      try { const d = await S.db.doc('sesiones/' + u.uid).get(); ses = d.exists ? d.data() : null; }
+      catch (e) { sinRed = !/permission|insufficient/i.test(String(e && (e.code || e.message) || '')); }   // sin señal no es "sin acceso"
       if (S.user !== u) return;
       if (ses) { escucharHermano(u, ses); return; }
       if (S.entrando) return;   // está entrando con su link: la sesión se crea en un momento
-      S.acceso = 'no'; pararDatos();
+      if (sinRed) { S.acceso = 'sinred'; S.motivo = 'sin conexión al revisar el acceso'; pararDatos(); }
+      else { S.acceso = 'no'; S.motivo = 'sin sesión en este navegador'; pararDatos(); }
     } else {
       try { const r = await S.db.doc('roles/' + u.email.toLowerCase()).get(); S.coordDe = (r.exists && r.data().campanas) || []; } catch (e) { /* sin rol */ }
       try { const a = await S.db.doc('config/admins').get(); S.isAdmin = true; S.admins = (a.exists && a.data().emails) || []; } catch (e) { S.isAdmin = false; }
@@ -154,10 +157,11 @@
   function aplicarHermano(h, u, ses) {
     if (sesionOk(h, u, ses)) {
       S.hermano = h; S.otro = null; S.acceso = 'si';
+      guardarIngreso(h);
       if (S.yo !== ses.hid) { S.yo = ses.hid; escucharMis(); }
       iniciarDatos();
     } else {
-      S.acceso = h && h.baja ? 'baja' : h ? 'otro' : 'no'; S.otro = h; S.hermano = null; S.yo = null;
+      S.acceso = h && h.baja ? 'baja' : h ? 'otro' : 'no'; S.otro = h; S.hermano = null; S.yo = null; if (!h) S.motivo = 'el hermano ya no está en la lista';
       if (S.misUnsub) { S.misUnsub(); S.misUnsub = null; } S.mis = {};
       pararDatos();
     }
@@ -172,7 +176,7 @@
       if (primera || antes !== S.acceso || S.acceso !== 'si') { primera = false; renderTop(); render(); }
       // Lo que vino de la copia del celular puede estar viejo (por ejemplo, si el link se usó después en otro navegador): se confirma con la base
       if (S.acceso === 'si' && d.metadata && d.metadata.fromCache) revisarSesion();
-    }, () => { S.acceso = 'no'; pararDatos(); renderTop(); render(); });
+    }, (e) => { const red = /unavailable|network|offline/i.test(String(e && (e.code || e.message) || '')); S.acceso = red ? 'sinred' : 'no'; S.motivo = red ? 'sin conexión al revisar el acceso' : 'no se pudo leer su ficha'; pararDatos(); renderTop(); render(); });
   }
   // Pregunta a la base (no a la copia del celular) si este celular sigue siendo el del hermano. Sin señal, se da por buena.
   async function revisarSesion() {
@@ -970,6 +974,35 @@
   /* ---------- Web cerrada: sin acceso no se ve nada ---------- */
   function cerrada(h) { window.__ppamOk = true; $('app').removeAttribute('aria-busy'); $('app').innerHTML = `<div class="cerr">${h}</div>`; }
   const cuando = (ts) => { const d = ts && (ts.toDate ? ts.toDate() : new Date(ts)); if (!d || isNaN(d)) return ''; const f = isoOf(d), hh = `${d.getHours()}:${pad(d.getMinutes())}`; return f === hoy() ? `Hoy a las ${hh}` : f === addDays(hoy(), -1) ? `Ayer a las ${hh}` : `El ${cap(fmtDia(f))} a las ${hh}`; };
+  // Este celular ya entró alguna vez con un link (solo el nombre, para saludar). Se borra con "Borrar mis datos" o al cerrar sesión.
+  function guardarIngreso(h) { try { const v = JSON.stringify({ n: String(h.nombre || '').slice(0, 40), f: hoy() }); if (localStorage.getItem('ppam-perfil-ingreso') !== v) localStorage.setItem('ppam-perfil-ingreso', v); } catch (e) { /* nada */ } }
+  function ingresoPrevio() { try { return JSON.parse(localStorage.getItem('ppam-perfil-ingreso') || 'null'); } catch (e) { return null; } }
+  // Un link o un código pegado (el mensaje entero de WhatsApp también sirve)
+  function codLinkDeTexto(t) {
+    t = String(t || '').trim();
+    const m = t.match(/[?&]cod=([A-Za-z0-9-]+)/);
+    if (!m && !/^[A-Za-z0-9 -]+$/.test(t)) return '';   // sin link, solo vale el código suelto (letras y números)
+    const c = (m ? m[1] : t).toUpperCase().replace(/[^A-Z0-9]/g, '');
+    return /^[A-Z0-9]{6,16}$/.test(c) ? c : '';
+  }
+  // Se anota una sola vez por apertura, sin datos personales, para que Soporte vea por qué se queda afuera gente que ya había entrado
+  function anotarSinAcceso() {
+    if (S.sinAccesoAnotado) return;
+    const prev = ingresoPrevio(), icono = yaInstalada();
+    if (!prev && !icono && S.acceso !== 'sinred') return;   // alguien que nunca entró: no hace falta anotarlo
+    S.sinAccesoAnotado = true;
+    registrarError('aviso', `Pantalla de entrada: ${S.motivo || S.acceso}${prev ? ' · ya había entrado en este celular' : ''} · ${icono ? 'desde el ícono instalado' : 'desde el navegador'}`);
+  }
+  function bindPegar() {
+    const f = $('pgForm'); if (!f) return;
+    f.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const t = $('pgCod').value, c = codLinkDeTexto(t), err = $('pgErr');
+      if (!c) { err.hidden = false; $('pgCod').focus(); return; }
+      const h = t.match(/#(\/[^\s]*[?&]cod=[A-Za-z0-9-]+[^\s]*)/);
+      location.hash = h ? h[1] : '#/?cod=' + c;
+    });
+  }
   function renderCerrado() {
     const coord = '<p class="fine cerr-co"><button type="button" class="linkish" data-login>Soy coordinador · entrar con Google</button></p>';
     if (S.acceso === 'otro') {
@@ -980,8 +1013,23 @@
     }
     if (S.acceso === 'baja') return cerrada(`<div class="lk warn">${I('alert', 'width:30px;height:30px')}</div><h2>Tu acceso fue dado de baja</h2><p>Si creés que es un error, hablá con el responsable de tu congregación.</p>`);
     if (S.acceso === 'nocoord') return cerrada(`<div class="lk warn">${I('users', 'width:30px;height:30px')}</div><h2>Esta cuenta no coordina ninguna campaña</h2><p>${esc(S.user.email)} no está como coordinador. Los publicadores entran con el link personal que les manda el responsable de su congregación, sin cuenta de Google.</p><button type="button" class="btn alt" id="ncOut">Salir</button>`), $('ncOut').addEventListener('click', () => cerrarSesion());
-    cerrada(`<div class="lk">${I('link', 'width:30px;height:30px')}</div><h2>Predicación pública en Entre Ríos</h2><p>Para entrar, tocá el link que te mandó por WhatsApp el responsable de tu congregación.</p>
-      <div class="codok">${I('help', 'width:18px;height:18px')}<span><b>¿Cambiaste de celular o se te cerró?</b>Buscá ese mismo mensaje en WhatsApp y tocá el link otra vez. Si no lo encontrás, pedile uno nuevo al responsable.</span></div>${coord}`);
+    if (S.acceso === 'sinred') {
+      anotarSinAcceso();
+      cerrada(`<div class="lk warn">${I('alert', 'width:30px;height:30px')}</div><h2>No pudimos conectarnos</h2><p>Revisá la señal o el wifi y probá de nuevo. Tu acceso no se borró.</p><button type="button" class="btn" id="srRe">Reintentar</button>`);
+      $('srRe').addEventListener('click', () => location.reload());
+      return;
+    }
+    const prev = ingresoPrevio(), icono = yaInstalada(), ios = /iPhone|iPad|iPod/.test(navigator.userAgent || '');
+    const tit = prev && prev.n ? `Hola de nuevo, ${esc(prev.n)}` : 'Predicación pública en Entre Ríos';
+    const txt = prev ? 'Este celular perdió tu acceso. Volvé a entrar con el link que te mandó por WhatsApp el responsable de tu congregación.' : 'Para entrar, tocá el link que te mandó por WhatsApp el responsable de tu congregación.';
+    const tip = icono && ios ? '<b>Abriste la app desde el ícono</b>En iPhone, el ícono no recibe el acceso cuando tocás el link. En WhatsApp mantené apretado el link, tocá "Copiar" y pegalo acá abajo.'
+      : icono ? '<b>Abriste la app desde el ícono</b>Si al tocar el link se abre otro navegador, mantené apretado el link en WhatsApp, tocá "Copiar" y pegalo acá abajo.'
+        : '<b>¿Cambiaste de celular o se te cerró?</b>Buscá ese mismo mensaje en WhatsApp y tocá el link otra vez, o copialo y pegalo acá abajo. Si no lo encontrás, pedile uno nuevo al responsable.';
+    cerrada(`<div class="lk">${I('link', 'width:30px;height:30px')}</div><h2>${tit}</h2><p>${txt}</p>
+      <div class="codok">${I('help', 'width:18px;height:18px')}<span>${tip}</span></div>
+      <form class="pegar" id="pgForm" novalidate><label for="pgCod">¿Tenés tu link? Pegalo acá</label><div class="pgrow"><input id="pgCod" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Link o código de 8 letras" aria-describedby="pgErr"><button type="submit" class="btn">Entrar</button></div><p class="pgerr" id="pgErr" role="alert" hidden>Ese no parece tu link. Copiá el link entero del WhatsApp, o pedile uno nuevo al responsable.</p></form>${coord}`);
+    bindPegar();
+    anotarSinAcceso();
   }
   /* ---------- Entrar con el link personal (#/?cod=XXXXXXXX) ---------- */
   async function cargarCanje(cod) {
