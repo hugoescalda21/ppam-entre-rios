@@ -57,7 +57,7 @@
     admins: [], coordEmails: {}, pend: {}, pendUnsub: {},
     isSoporte: false, soporteEmails: [], sop: { reportes: {}, errores: {}, unsub: [], filtro: 'nuevo', detalle: false, limpio: false }, ultimoError: null
   };
-  const VERSION = '63';
+  const VERSION = '64';
   window.__ppam = S;   // para las pruebas
 
   function toast(msg) { if (/^No se pudo/.test(msg)) registrarError('aviso', msg); const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 2600); }
@@ -448,6 +448,26 @@
     }).catch(() => null).then(v => { S.clima[k] = { t: Date.now(), v }; return v; });
   }
   const climaHTML = (p, v) => `<span class="ico ${esc(v.ic)}">${I(v.ic, 'width:26px;height:26px')}</span><span class="tx"><b>${esc(v.txt)}</b><small>${esc(cap(DOW_L[parseIso(p.fecha).getDay()]))} ${parseIso(p.fecha).getDate()} · de ${esc(fmtHora(p.desde))} a ${esc(fmtHora(p.hasta))}${v.prob != null ? ` · ${v.prob}% de lluvia` : ''}</small></span><span class="t num">${v.temp}°</span>`;
+  // Pastilla del clima en Inicio y Mis turnos (v64): el mismo pronóstico, con las mismas reglas que el detalle del turno.
+  function climaDe(p) {
+    const c = S.campanas[p.cid] || {}, pt = (c.puntos || {})[p.punto] || {};
+    if (p.estado === 'rechazado' || pt.lat == null || pt.lng == null || p.fecha < hoy() || p.fecha > addDays(hoy(), 6)) return null;
+    return { pt, k: `${(+pt.lat).toFixed(2)},${(+pt.lng).toFixed(2)},${p.fecha},${p.desde},${p.hasta}` };
+  }
+  const chipClima = (v) => `<span class="cchip ${esc(v.ic)}">${I(v.ic)}<span>${esc(v.txt)} · <b class="num">${v.temp}°</b>${v.prob != null && v.prob >= 30 ? ` · ${v.prob}%${/^(Lluvia|Llovizna|Tormenta)/.test(v.txt) ? '' : ' de lluvia'}` : ''}</span></span>`;
+  function climaChipHTML(p) {
+    const x = p && p.id ? climaDe(p) : null; if (!x) return '';
+    const ya = S.clima[x.k], fresco = ya && Date.now() - ya.t < 3600e3;
+    if (fresco && !ya.v) return '';
+    return `<div class="cchipw" data-clima="${esc(p.id)}">${fresco ? chipClima(ya.v) : ''}</div>`;
+  }
+  function pedirClimas() {
+    document.querySelectorAll('[data-clima]:empty').forEach(el => {
+      const id = el.getAttribute('data-clima'), p = S.mis[id] && Object.assign({ id }, S.mis[id]), x = p && climaDe(p);
+      if (!x) { el.remove(); return; }
+      climaTurno(p, x.pt).then(v => { if (!el.isConnected) return; if (v) el.innerHTML = chipClima(v); else el.remove(); });
+    });
+  }
 
   /* Compañeros de turno: el nombre de quienes eligieron mostrarlo, solo para los confirmados de ese mismo turno.
      companeros/{turno}: n.{cuenta} = "Nombre Apellido · Congregación". Nunca el celular. Las reglas cuidan quién lo lee. */
@@ -889,7 +909,7 @@
     if (!conf) acts = `<button type="button" class="btn gh" data-go="#/t/${esc(p.id)}">Ver detalle</button><button type="button" class="btn gh sm" data-cancelar="${esc(p.id)}">Cancelar</button>`;
     else if (esHoy && url) acts = `<a class="btn w big2" href="${esc(url)}" target="_blank" rel="noopener"${llegarAttr(p.cid, p.punto)}>${I('nav')}Cómo llegar</a><button type="button" class="btn gh sm" data-go="#/t/${esc(p.id)}">Detalle</button>`;
     else acts = (url ? `<a class="btn w" href="${esc(url)}" target="_blank" rel="noopener"${llegarAttr(p.cid, p.punto)}>${I('nav')}Cómo llegar</a>` : '') + `<button type="button" class="btn gh" data-go="#/t/${esc(p.id)}">Ver detalle</button>`;
-    return `<div class="ticket${conf ? '' : ' pend'}"><div class="top">${top}</div><div class="t num">${esc(p.desde)} – ${esc(p.hasta)}</div>${esHoy ? '' : `<div class="cuando">${esc(cuando)}</div>`}<div class="p">${I('pin')}${esc(c.nombre || '')}${pt.nombre ? ' · ' + esc(pt.nombre) : ''}</div>${lugHTML(p)}${hint}<div class="sep"></div><div class="acts">${acts}</div></div>`;
+    return `<div class="ticket${conf ? '' : ' pend'}"><div class="top">${top}</div><div class="t num">${esc(p.desde)} – ${esc(p.hasta)}</div>${esHoy ? '' : `<div class="cuando">${esc(cuando)}</div>`}<div class="p">${I('pin')}${esc(c.nombre || '')}${pt.nombre ? ' · ' + esc(pt.nombre) : ''}</div>${climaChipHTML(p)}${lugHTML(p)}${hint}<div class="sep"></div><div class="acts">${acts}</div></div>`;
   }
   function libresSemana(cs) {
     let n = 0, mejor = null, max = 0, semana = false;
@@ -1157,6 +1177,7 @@
     // En PC: lo tuyo (próximo turno, invitación) a la izquierda y las campañas a la derecha
     $('app').innerHTML = /class="(ticket|welcome|coordbar)/.test(izq) ? `<div class="pcw hcols"><div class="pcw hizq">${izq}</div><div class="pcw hder">${h}</div></div>` : izq + h;
     if (vis.length && S.vista === 'mapa') dibujarMapa(vis);
+    pedirClimas();
   }
   // Campañas que todavía no empezaron: cuánto falta (días; "mañana")
   const faltanDias = (c) => c.desde && c.desde > hoy() ? Math.round((parseIso(c.desde) - parseIso(hoy())) / 864e5) : 0;
@@ -1224,6 +1245,9 @@
   function renderCamp() {
     const c = S.campanas[S.route.cid];
     if (!c) { $('app').innerHTML = '<div class="card"><div class="empty">Esa campaña no existe o ya terminó.</div></div>'; return; }
+    // Oculta (por ejemplo, recién creada y sin publicar): los hermanos no la abren ni con el link; coordinadores y administradores sí.
+    const staffC = S.isAdmin || (S.coordDe || []).includes(c.id);
+    if (c.activa === false && !staffC) { $('app').innerHTML = '<div class="card"><div class="empty"><b>Esta campaña todavía no está abierta.</b><br>Cuando los coordinadores la publiquen, la vas a ver en el Inicio y te vas a poder anotar.</div></div><button type="button" class="btn" data-go="#/">Ver campañas</button>'; return; }
     if (!habEn(c)) return renderBloqueada(c);
     listenCC(c.id);
     const dias = diasDe(c).filter(d => turnosDelDia(c, d).some(t => !yaEmpezo(d, t)));
@@ -1530,6 +1554,7 @@
     }
     if (deHoy.length || prox.length) h += `<button type="button" class="cta2" data-go="#/">${I('plus')}Anotarme en otro turno</button>`;
     $('app').innerHTML = h;
+    pedirClimas();
   }
   function misCard(p, modo) {
     const c = S.campanas[p.cid] || {}, pt = (c.puntos || {})[p.punto] || {}, d = parseIso(p.fecha);
@@ -1542,7 +1567,7 @@
     if (url) acts += `<a class="go" href="${esc(url)}" target="_blank" rel="noopener"${llegarAttr(p.cid, p.punto)}>${I('nav')}Cómo llegar</a>`;
     acts += `<button type="button" class="sbtn" data-go="#/t/${esc(p.id)}">Detalle</button>`;
     if (!done && !rech) acts += `<button type="button" class="sbtn bad" data-cancelar="${esc(p.id)}">Cancelar</button>`;
-    return `<div class="tc ${modo}"><div class="tcl"><div class="cal ${done ? 'd' : conf ? '' : 'p'}"><small>${DOW[d.getDay()]}</small><b class="num">${d.getDate()}</b><i>${MES[d.getMonth()].slice(0, 3)}</i></div>${foto ? `<div class="thumb"${fotoAttr(p.cid, foto)}></div>` : ''}</div><div class="bd">${modo === 'hoy' ? `<span class="hoyb">${I('clock')}${esc(cuandoTexto(p).replace(/^Hoy · /, ''))}</span>` : ''}<div class="h num">${esc(p.desde)} – ${esc(p.hasta)}</div><div class="m">${I(pt.tipo === 'carrito' ? 'cart' : pt.tipo === 'stand' ? 'stand' : 'pin')}<span>${esc([c.nombre, pt.nombre, c.ciudad].filter(Boolean).join(' · '))}</span></div><div class="st1">${chip}</div>${done ? '' : lugHTML(p)}</div><div class="acts3">${acts}</div></div>`;
+    return `<div class="tc ${modo}"><div class="tcl"><div class="cal ${done ? 'd' : conf ? '' : 'p'}"><small>${DOW[d.getDay()]}</small><b class="num">${d.getDate()}</b><i>${MES[d.getMonth()].slice(0, 3)}</i></div>${foto ? `<div class="thumb"${fotoAttr(p.cid, foto)}></div>` : ''}</div><div class="bd">${modo === 'hoy' ? `<span class="hoyb">${I('clock')}${esc(cuandoTexto(p).replace(/^Hoy · /, ''))}</span>` : ''}<div class="h num">${esc(p.desde)} – ${esc(p.hasta)}</div><div class="m">${I(pt.tipo === 'carrito' ? 'cart' : pt.tipo === 'stand' ? 'stand' : 'pin')}<span>${esc([c.nombre, pt.nombre, c.ciudad].filter(Boolean).join(' · '))}</span></div><div class="st1">${chip}</div>${done ? '' : climaChipHTML(p) + lugHTML(p)}</div><div class="acts3">${acts}</div></div>`;
   }
   function renderTurno() {
     if (!S.yo) return renderCerrado();
@@ -2141,6 +2166,7 @@
     if (ds.histgen !== undefined) { S.audF = 'todo'; abrirHistorialGeneral(); return; }
     if (ds.nueva !== undefined) { nuevaCampana(); return; }
     if (ds.coords) { editarCoordinadores(ds.coords); return; }
+    if (ds.acceso) { mandarAcceso(ds.acceso); return; }
   });
 
   document.addEventListener('change', (e) => { if (e.target.id === 'fCiudad') { S.ciudad = e.target.value; renderHome(); } });
@@ -2198,6 +2224,7 @@
   function editarTurno(...a) { return enCoord('editarTurno', a); }
   function nuevaCampana(...a) { return enCoord('nuevaCampana', a); }
   function editarCoordinadores(...a) { return enCoord('editarCoordinadores', a); }
+  function mandarAcceso(...a) { return enCoord('mandarAcceso', a); }
   function cambiarReporte(...a) { return enCoord('cambiarReporte', a); }
   function abrirBuscadorCoord(...a) { return enCoord('abrirBuscadorCoord', a); }
 

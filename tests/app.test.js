@@ -517,6 +517,8 @@ const SEED = {
   await a.evaluate(() => { location.hash = '#/admin'; }); await a.waitForTimeout(250);
   await a.click('[data-coords="parana-terminal"]'); await a.waitForTimeout(80);
   await a.fill('#coEm', 'coord@x.com\nNUEVO@x.com\nno-es-email'); await a.click('#coOk'); await a.waitForTimeout(200);
+  check('al sumar un coordinador nuevo, ofrece avisarle (v64)', /¿Le avisás\?/i.test(await text(a, '.ov .sheet')) && /nuevo@x\.com/.test(await text(a, '.ov .msg')), await text(a, '.ov .sheet'));
+  await a.click('.ov [data-cerrar]'); await a.waitForTimeout(150);
   const r = await a.evaluate(() => ({ co: window.__store['coordinadores/parana-terminal'], rol: window.__store['roles/nuevo@x.com'] }));
   check('nombra coordinadores (email en minúscula, descarta lo que no es email) y les da el rol', JSON.stringify(r.co.emails) === '["coord@x.com","nuevo@x.com"]' && JSON.stringify(r.rol.campanas) === '["parana-terminal"]', r);
   await a.fill('#adCongs', 'San Agustín (Paraná)\nVilla Urquiza (Paraná)\n\nSan Agustín (Paraná)'); await a.click('#adCongsOk'); await a.waitForTimeout(150);
@@ -1739,6 +1741,99 @@ const SEED = {
       await cx.close();
     }
     Object.keys(SEED).forEach(x => delete SEED[x]); Object.assign(SEED, S0);
+  }
+  console.log('\nVersión 64: clima en Inicio y Mis turnos, guía de la campaña y campañas ocultas');
+  {
+    const S0b = JSON.parse(JSON.stringify(SEED));
+    const cp = SEED['campanas/parana-terminal'];
+    Object.assign(cp.puntos.p1, { lat: -31.741234, lng: -60.523678 });
+    const ped = (fecha, tid, estado) => ({ cid: 'parana-terminal', fecha, tid, punto: 'p1', desde: tid === 't1' ? '08:00' : '10:00', hasta: tid === 't1' ? '10:00' : '12:00', uid: 'u-ana', nombre: 'Ana', apellido: 'Paz', congregacion: 'San Agustín (Paraná)', celular: '343 555-0000', estado, creado: '2026-09-25T10:00:00Z' });
+    SEED['pedidos/parana-terminal__2026-10-01__t2__u-ana'] = ped('2026-10-01', 't2', 'confirmado');
+    SEED['pedidos/parana-terminal__2026-10-02__t1__u-ana'] = ped('2026-10-02', 't1', 'rechazado');
+    SEED['pedidos/parana-terminal__2026-10-20__t1__u-ana'] = ped('2026-10-20', 't1', 'pendiente');
+    const pub = { uid: 'u-ana', email: 'ana@x.com', displayName: 'Ana Paz' };
+    const k = await open([pub], '#/mis'); await k.waitForTimeout(500);
+    const cards = await k.evaluate(() => [...document.querySelectorAll('.tc')].map(c => ({ t: c.innerText, chip: (c.querySelector('.cchip') || {}).innerText || '' })));
+    const c1 = cards.find(c => /10:00 – 12:00/.test(c.t)), c20 = cards.find(c => /\b20\b/.test(c.t) && /08:00/.test(c.t)), cr = cards.find(c => /No confirmado|Rechazado|no confirm/i.test(c.t));
+    check('Mis turnos: el turno de esta semana trae el clima en una pastilla', !!c1 && /Mayormente soleado · 20°/.test(c1.chip) && !/%/.test(c1.chip), cards);
+    check('Mis turnos: sin pastilla para un turno de dentro de más de 7 días', !!c20 && !c20.chip, cards);
+    check('Mis turnos: sin pastilla para un turno no confirmado (rechazado)', !cr || !cr.chip, cards);
+    await k.evaluate(() => { location.hash = '#/'; }); await k.waitForTimeout(500);
+    check('Inicio: "Tu próximo turno" también muestra el clima', /Mayormente soleado · 20°/.test(await text(k, '.ticket .cchip')), await text(k, '.ticket'));
+    check('sin errores (clima en Inicio y Mis turnos)', k.errs.length === 0, k.errs);
+    Object.keys(SEED).forEach(x => delete SEED[x]); Object.assign(SEED, JSON.parse(JSON.stringify(S0b)));
+
+    // Campaña oculta, recién creada y a medio cargar
+    SEED['campanas/parana-nueva'] = { nombre: 'Plaza Nueva', ciudad: 'Paraná', desde: '2026-10-05', hasta: '2026-10-31', activa: false, puntos: { p1: { nombre: 'Esquina A', tipo: 'carrito', cupo: 2 }, p2: { nombre: 'Esquina B', tipo: 'stand', cupo: 2 } }, turnos: { t1: { punto: 'p1', desde: '09:00', hasta: '11:00', dias: [1, 2, 3, 4, 5, 6] } } };
+    const h = await open([], '#/c/parana-nueva'); await h.waitForTimeout(400);
+    check('hermano: una campaña oculta no se abre ni con el link directo', /todavía no está abierta/.test(await text(h, '#app')) && !(await h.$('[data-pedir]')), await text(h, '#app'));
+    await h.evaluate(() => { location.hash = '#/'; }); await h.waitForTimeout(400);
+    check('hermano: la campaña oculta no aparece en el Inicio', !/Plaza Nueva/.test(await text(h, '#app')));
+    check('sin errores (campaña oculta, hermano)', h.errs.length === 0, h.errs);
+
+    const a = await open([{ uid: 'u-ad', email: 'admin@x.com', displayName: 'Admin' }], '#/admin');
+    await entrar(a, 300);
+    await a.evaluate(() => { location.hash = '#/coord/parana-nueva'; }); await a.waitForTimeout(400);
+    const ban = await text(a, '.cbanner');
+    check('Quién va: aviso de que la campaña está oculta y qué falta', /La campaña está oculta/.test(ban) && /turnos de Esquina B/.test(ban) && !!(await a.$('.cbanner [data-gir]')), ban);
+    await a.click('.cbanner [data-gir]'); await a.waitForTimeout(300);
+    const g = await text(a, '.cpaso');
+    check('Ajustes: la guía dice cuántos pasos faltan y cuáles', /Faltan \d pasos para abrir la campaña/.test(g) && /Está oculta/.test(g) && /Necesario\s*Esquina B no tiene ninguno/i.test(g) && /Puntos marcados en el mapa/.test(g) && /WhatsApp de contacto/.test(g) && /Publicar la campaña/.test(g) && /Opcionales para que se vea mejor \(0 de 3\)/.test(g), g);
+    await a.click('[data-paso="turnos"]'); await a.waitForTimeout(250);
+    check('"Cargar" abre el turno nuevo de ese punto', /Nuevo turno/.test(await text(a, '.sheet h3')), await text(a, '.sheet'));
+    await a.evaluate(() => document.querySelectorAll('.ov').forEach(o => o.remove()));
+    await a.click('[data-paso="pub"]'); await a.waitForTimeout(200);
+    check('Publicar con un punto sin turnos: avisa y pregunta', /¿Publicar con un punto sin turnos\?/.test(await text(a, '.sheet h3')) && /Esquina B/.test(await text(a, '.sheet')) && !!(await a.$('#gpFix')), await text(a, '.sheet'));
+    check('todavía no se publicó', await a.evaluate(() => window.__store['campanas/parana-nueva'].activa === false));
+    await a.click('#gpOk'); await a.waitForTimeout(300);
+    check('"Publicar igual" la publica y queda en el historial', await a.evaluate(() => window.__store['campanas/parana-nueva'].activa === true && Object.entries(window.__store).some(([kk, x]) => kk.startsWith('auditoria/') && x.cid === 'parana-nueva' && /publicó la campaña/.test(x.texto || x.txt || JSON.stringify(x)))));
+    await a.evaluate(() => { location.hash = '#/admin'; }); await a.waitForTimeout(500);
+    const fila = await a.evaluate(() => { const r = [...document.querySelectorAll('.edit-row.adm')].find(x => /Plaza Nueva/.test(x.innerText)); return r && (r.querySelector('.atag') || {}).innerText; });
+    check('Administración: etiqueta con lo que le falta a la campaña', /^Faltan \d$/.test(fila || ''), fila);
+    await a.click('[data-nueva]'); await a.fill('#ncNom', 'Parque Urquiza'); await a.fill('#ncCiu', 'Paraná'); await a.click('#ncOk'); await a.waitForFunction(() => /#\/coord\/parana-parque/.test(location.hash), null, { timeout: 5000 }).catch(() => {}); await a.waitForTimeout(300);
+    const nv = await a.evaluate(() => { const kk = Object.keys(window.__store).find(x => x.startsWith('campanas/parana-parque-urquiza')); return kk && window.__store[kk]; });
+    check('una campaña nueva se crea oculta y abre la guía', !!nv && nv.activa === false && /Faltan \d pasos para abrir la campaña/.test(await text(a, '.cpaso')), [nv, await text(a, '#app')]);
+    check('sin errores (guía de la campaña)', a.errs.length === 0, a.errs);
+
+    // Mandar acceso a los coordinadores
+    {
+      SEED['campanas/parana-nueva2'] = { nombre: 'Plaza Nueva', ciudad: 'Paraná', desde: '2026-10-05', hasta: '2026-10-31', activa: false, puntos: { p1: { nombre: 'Esquina A', tipo: 'carrito', cupo: 2 } }, turnos: {} };
+      const m = await open([{ uid: 'u-ad', email: 'admin@x.com', displayName: 'Admin' }], '#/admin');
+      await entrar(m, 300); await m.evaluate(() => { location.hash = '#/admin'; }); await m.waitForTimeout(500);
+      check('sin coordinadores: no hay "Mandar acceso"', !(await m.$('[data-acceso="parana-nueva2"]')));
+      await m.click('[data-coords="parana-nueva2"]'); await m.waitForTimeout(100);
+      await m.fill('#coEm', 'Marta.Gomez@x.com\nluis.f@x.com'); await m.click('#coOk'); await m.waitForTimeout(300);
+      const t = await text(m, '.ov .sheet');
+      check('al guardar coordinadores nuevos: "¿Les avisás?" con el mensaje para entrar', /Ya pueden coordinar Plaza Nueva/.test(t) && /#\/coord\/parana-nueva2/.test(t) && /Soy coordinador · entrar con Google/.test(t) && /marta\.gomez@x\.com o luis\.f@x\.com/.test(t), t);
+      const mail = await m.evaluate(() => document.getElementById('acMail').getAttribute('href'));
+      check('Email: con los coordinadores como destinatarios', mail.startsWith('mailto:marta.gomez%40x.com,luis.f%40x.com?subject='), mail);
+      await m.click('#acWa'); await m.waitForTimeout(80);
+      check('WhatsApp: el mensaje armado, sin número', await m.evaluate(() => { const u = decodeURIComponent(window.__opened.slice(-1)[0] || ''); return u.startsWith('https://wa.me/?text=*PPAM Entre Ríos*') && /\*Plaza Nueva \(Paraná\)\*/.test(u); }));
+      await m.click('.ov [data-cerrar]'); await m.waitForTimeout(250);
+      check('después: "Mandar acceso" en la fila de la campaña', !!(await m.$('[data-acceso="parana-nueva2"]')));
+      await m.click('[data-coords="parana-nueva2"]'); await m.waitForTimeout(100); await m.click('#coOk'); await m.waitForTimeout(300);
+      check('guardar sin coordinadores nuevos: no vuelve a preguntar', !(await m.$('.ov .avisa')));
+      await m.evaluate(() => { location.hash = '#/coord/parana-nueva2'; }); await m.waitForTimeout(400); await m.click('[data-tab="config"]'); await m.waitForTimeout(300);
+      await m.click('.cpaso [data-acceso="parana-nueva2"]'); await m.waitForTimeout(300);
+      check('guía: "Mandar acceso" en Coordinadores abre el mensaje', /Mandar acceso/.test(await text(m, '.ov h3')) && !!(await m.$('.ov .avisa')));
+      check('sin errores (mandar acceso)', m.errs.length === 0, m.errs);
+    }
+    // Campaña completa: una sola línea verde
+    Object.keys(SEED).forEach(x => delete SEED[x]); Object.assign(SEED, JSON.parse(JSON.stringify(S0b)));
+    const cc = SEED['campanas/parana-terminal']; cc.contacto = '343 555-1234';
+    Object.values(cc.puntos).forEach((q, i) => { q.lat = -31.74 - i / 100; q.lng = -60.52; });
+    Object.keys(cc.turnos || {}).length || (cc.turnos = { t1: { punto: Object.keys(cc.puntos)[0], desde: '08:00', hasta: '10:00', dias: [1, 2, 3, 4, 5, 6] } });
+    Object.keys(cc.puntos).forEach((pid, i) => { if (!Object.values(cc.turnos).some(t => t.punto === pid)) cc.turnos['tx' + i] = { punto: pid, desde: '08:00', hasta: '10:00', dias: [1, 2, 3, 4, 5, 6] }; });
+    SEED['coordinadores/parana-terminal'] = { emails: ['coord@x.com'] };
+    const z = await open([{ uid: 'u-ad', email: 'admin@x.com', displayName: 'Admin' }], '#/admin');
+    await entrar(z, 300);
+    await z.evaluate(() => { location.hash = '#/coord/parana-terminal'; }); await z.waitForTimeout(400);
+    await z.click('[data-tab="config"]'); await z.waitForTimeout(400);
+    check('campaña completa: solo la línea verde "Publicada y completa"', /Publicada y completa/.test(await text(z, '.cpaso.lista')) && !(await z.$('.cpaso .it')), await text(z, '#cTab'));
+    await z.click('[data-tab="dia"]'); await z.waitForTimeout(300);
+    check('campaña completa: sin aviso en Quién va', !(await z.$('.cbanner')));
+    check('sin errores (campaña completa)', z.errs.length === 0, z.errs);
+    Object.keys(SEED).forEach(x => delete SEED[x]); Object.assign(SEED, S0b);
   }
   await b.close(); console.log(`\n${ok} OK, ${bad} fallaron`);
   process.exitCode = bad ? 1 : 0;

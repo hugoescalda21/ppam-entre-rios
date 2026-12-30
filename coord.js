@@ -79,6 +79,108 @@ window.PPAM_COORD = function (K) {
     S.coord.unsub.push(S.db.collection('auditoria').where('cid', '==', cid).onSnapshot((qs) => { const o = {}; qs.forEach(d => { o[d.id] = d.data(); }); S.coord.aud = o; if (S.route.name === 'coord' && ((S.coord.tab === 'config' && S.coord.aj === 'hist') || S.coord.tab === 'informe')) refrescar(renderCoord); }, () => {}));
     S.coord.unsub.push(S.db.collection('cupos').where('cid', '==', cid).onSnapshot((qs) => { const o = {}; qs.forEach(d => { o[d.id] = d.data(); }); S.coord.cupos = o; if (S.route.name === 'coord') refrescar(renderCoord); }, (e) => console.error(e)));
   }
+  /* ---------- Guía de la campaña (v64): qué datos faltan y el paso de publicarla. Solo mira lo que ya está cargado: no guarda nada. ---------- */
+  const terminada = (c) => !!(c.hasta && c.hasta < hoy());
+  function pasosCampana(c) {
+    const ps = Object.keys(c.puntos || {}).map(id => Object.assign({ id }, c.puntos[id]));
+    const ts = Object.values(c.turnos || {}).filter(t => (c.puntos || {})[t.punto]);
+    const sinT = ps.filter(p => !ts.some(t => t.punto === p.id)), sinM = ps.filter(p => p.lat == null || p.lng == null);
+    const nom = (L) => L.length === 1 ? L[0].nombre : L.length === 2 ? L[0].nombre + ' y ' + L[1].nombre : L.slice(0, 2).map(x => x.nombre).join(', ') + ' y ' + (L.length - 2) + ' más';
+    const it = [], datos = !!(c.nombre && c.ciudad && c.desde && c.hasta);
+    it.push({ k: 'datos', n: 'nec', ok: datos, t: 'Nombre, ciudad y fechas', s: datos ? `${c.ciudad} · ${campRango(c)}` : 'Completá la ciudad y las fechas', b: 'Completar' });
+    it.push({ k: 'puntos', n: 'nec', ok: ps.length > 0, t: 'Puntos', s: ps.length ? (ps.length === 1 ? '1 punto: ' : ps.length + ' puntos: ') + nom(ps) : 'Agregá el primer punto: un carrito, un stand…', b: 'Agregar' });
+    it.push({ k: 'turnos', n: 'nec', ok: ps.length > 0 && !sinT.length, t: 'Turnos en cada punto', s: !ps.length ? 'Primero cargá un punto' : sinT.length ? (sinT.length === 1 ? sinT[0].nombre + ' no tiene ninguno' : nom(sinT) + ' no tienen turnos') : (ts.length === 1 ? '1 turno cargado' : ts.length + ' turnos cargados'), b: 'Cargar', pid: sinT[0] && sinT[0].id, sinT: sinT.map(x => x.nombre), todos: ps.length > 0 && sinT.length === ps.length });
+    it.push({ k: 'mapa', n: 'conv', ok: ps.length > 0 && !sinM.length, t: 'Puntos marcados en el mapa', s: (!ps.length ? 'Sin' : sinM.length ? (sinM.length === ps.length && ps.length > 1 ? `Faltan los ${ps.length}: sin` : 'Falta ' + nom(sinM) + ': sin') : '') + (ps.length && !sinM.length ? 'Todos marcados' : ' esto no hay "Cómo llegar" ni clima'), b: 'Marcar', pid: sinM[0] && sinM[0].id });
+    it.push({ k: 'contacto', n: 'conv', ok: !!c.contacto, t: 'WhatsApp de contacto', s: c.contacto ? c.contacto : 'Para que avisen si no pueden ir', b: 'Agregar' });
+    if (S.isAdmin && Array.isArray(S.coordEmails[c.id])) { const n = S.coordEmails[c.id].length; it.push({ k: 'coord', n: 'conv', ok: n > 0, t: 'Coordinadores', s: n ? (n === 1 ? '1 coordinador' : n + ' coordinadores') : 'Ninguno: solo los administradores pueden confirmar pedidos', b: 'Elegir' }); }
+    it.push({ k: 'pub', n: 'pub', ok: c.activa !== false, t: c.activa !== false ? 'Publicada' : 'Publicar la campaña', s: c.activa !== false ? 'Se ve en el Inicio' : 'Aparece en el Inicio y los hermanos se pueden anotar', b: 'Publicar' });
+    const carr = ps.some(p => p.tipo === 'carrito' || p.tipo === 'stand');
+    const opc = [{ k: 'portada', ok: !!c.portada, t: 'Foto de portada' }, { k: 'fotos', ok: ps.length > 0 && ps.every(p => (p.fotos || []).length), t: 'Fotos de los puntos' }].concat(carr ? [{ k: 'deposito', ok: listaDep(c).length > 0, t: 'Depósito de los carritos' }] : []);
+    const falt = it.filter(x => !x.ok);
+    return { it, opc, falt, nec: falt.filter(x => x.n === 'nec'), oculta: c.activa === false };
+  }
+  function guiaCampanaHTML(c) {
+    if (terminada(c)) return '';
+    const g = pasosCampana(c), tot = g.it.length, nf = g.falt.length, opN = g.opc.filter(x => !x.ok).length;
+    if (!nf && !S.coord.guiaVer) return `<div class="cpaso lista"><span class="mk">${I('check')}</span><span class="tx"><b>Publicada y completa</b><small>Se ve en el Inicio y los hermanos ya se pueden anotar${opN ? ' · ' + (opN === 1 ? '1 opcional sin cargar' : opN + ' opcionales sin cargar') : ''}</small></span><button type="button" class="linkish" data-gver>Ver</button></div>`;
+    const tit = !nf ? 'La campaña está completa' : g.oculta ? (nf === 1 ? 'Lista para publicar' : `Faltan ${nf} pasos para abrir la campaña`) : (nf === 1 ? 'Falta 1 cosa para completar la campaña' : `Faltan ${nf} cosas para completar la campaña`);
+    const sub = !nf ? 'Se ve en el Inicio y los hermanos ya se pueden anotar.' : g.oculta && nf === 1 ? 'Ya está todo. Publicala para que los hermanos la vean.' : 'Tocá cada una y te llevo al lugar donde se carga.';
+    let h = `<div class="cpaso"><div class="hd"><div class="rg" style="--p:${Math.round((tot - nf) * 100 / tot)}"><span class="num">${tot - nf}/${tot}</span></div><div><b>${tit}</b><small>${sub}</small></div>${!nf ? '<button type="button" class="linkish" data-gver>Ocultar</button>' : ''}</div>`;
+    const tn = g.it.find(x => x.k === 'turnos');
+    if (g.oculta && nf > 1) h += `<div class="vis">${I('lock')}<span><b>Está oculta:</b> los hermanos todavía no la ven. Cuando esté lista, publicala con el último paso.</span></div>`;
+    else if (!g.oculta && g.nec.length) h += `<div class="vis">${I('alert')}<span>Ya se ve en el Inicio, pero ${!tn.ok && tn.sinT.length && !tn.todos ? `en <b>${esc(tn.sinT.join(', '))}</b> todavía nadie se puede anotar` : 'todavía nadie se puede anotar'}.</span></div>`;
+    h += g.it.map((x, i) => {
+      const cls = x.ok ? 'ok' : x.n === 'nec' ? 'fa' : x.n === 'conv' ? 'cv' : 'pub';
+      const tag = x.ok ? '' : x.n === 'nec' ? '<span class="tag2 n">Necesario</span>' : x.n === 'conv' ? '<span class="tag2 c">Conviene</span>' : '';
+      return `<div class="it ${cls}"><span class="mk">${x.ok ? I('check') : x.n === 'pub' ? i + 1 : '!'}</span><span class="tx"><b>${esc(x.t)}</b><small>${tag}${esc(x.s)}</small></span>${x.ok ? (x.k === 'coord' ? `<button type="button" class="sbtn" data-acceso="${esc(c.id)}">${I('share', 'width:14px;height:14px')}Mandar acceso</button>` : '') : `<button type="button" class="sbtn${x.n === 'conv' ? '' : ' pri'}" data-paso="${x.k}" aria-label="${esc(x.b + ': ' + x.t)}">${esc(x.b)}</button>`}</div>`;
+    }).join('');
+    h += `<details class="gop"${S.coord.gopen ? ' open' : ''}><summary>Opcionales para que se vea mejor (${g.opc.length - opN} de ${g.opc.length})</summary><div class="opt">${g.opc.map(x => x.ok ? `<span class="y">${I('check')}${esc(x.t)}</span>` : `<button type="button" data-paso="${x.k}">+ ${esc(x.t)}</button>`).join('')}</div></details></div>`;
+    return h;
+  }
+  function avisoGuia(c) {
+    if (terminada(c)) return '';
+    const g = pasosCampana(c), tn = g.it.find(x => x.k === 'turnos');
+    if (g.oculta) {
+      if (g.falt.length === 1) return `<div class="cbanner lista"><span><b>La campaña está oculta</b>Los hermanos todavía no la ven. Ya está lista para publicar.</span><button type="button" class="sbtn pri" data-paso="pub">Publicar</button></div>`;
+      return `<div class="cbanner"><span><b>La campaña está oculta</b>Los hermanos todavía no la ven. Faltan ${g.falt.length} pasos${!tn.ok && tn.sinT.length ? ', entre ellos los turnos de ' + esc(tn.sinT.join(', ')) : ''}.</span><button type="button" class="sbtn pri" data-gir>Ver qué falta</button></div>`;
+    }
+    if (g.nec.length) return `<div class="cbanner"><span><b>A la campaña le faltan datos</b>${esc(g.nec[0].s)}: todavía nadie se puede anotar ahí.</span><button type="button" class="sbtn pri" data-gir>Completar</button></div>`;
+    return '';
+  }
+  function etiquetaGuia(c) {
+    if (terminada(c)) return '';
+    const g = pasosCampana(c), n = g.falt.filter(x => x.k !== 'pub').length;
+    if (g.oculta) return n ? `<span class="atag fa">Oculta · faltan ${n}</span>` : '<span class="atag pe">Oculta · lista para publicar</span>';
+    return n ? `<span class="atag fa">Faltan ${n}</span>` : '<span class="atag ok">Lista</span>';
+  }
+  function irPaso(c, k) {
+    const g = pasosCampana(c), x = g.it.concat(g.opc).find(y => y.k === k) || {};
+    const ir = (aj, flash) => { S.sucio = false; S.coord.tab = 'config'; S.coord.aj = aj; if (flash) S.coord.flash = flash; renderCoord(); };
+    if (k === 'pub') return publicarCampana(c);
+    if (k === 'coord') return editarCoordinadores(c.id);
+    if (k === 'datos') return ir('campana', 'cfCiu');
+    if (k === 'contacto') { ir('campana', 'cfCon'); const e = $('cfCon'); if (e) e.focus({ preventScroll: true }); return; }
+    if (k === 'portada') { ir('campana'); const e = document.querySelector('.cfcard'); if (e) e.scrollIntoView({ block: 'start' }); return; }
+    if (k === 'puntos') { ir('puntos'); editarPunto(c, null); return; }
+    if (k === 'turnos' || k === 'mapa') { ir('puntos', x.pid ? 'pc-' + x.pid : null); if (x.pid) { if (k === 'turnos') editarTurno(c, null, x.pid); else editarPunto(c, x.pid); } return; }
+    if (k === 'fotos') { const pid = Object.keys(c.puntos || {}).find(id => !(c.puntos[id].fotos || []).length); ir('puntos', pid ? 'pc-' + pid : null); if (pid) editarPunto(c, pid); return; }
+    if (k === 'deposito') { ir('puntos'); editarDeposito(c, null); }
+  }
+  function publicarCampana(c) {
+    const g = pasosCampana(c), tn = g.it.find(x => x.k === 'turnos');
+    const hacer = async (ov) => {
+      if (ov) { if (ov.dataset.enviando) return; ov.dataset.enviando = '1'; }
+      if (await guardarCampo(c, 'activa', true, 'Campaña publicada: ya se ve en el Inicio')) { auditar(c.id, 'cambio_campana', 'publicó la campaña'); if (ov) ov.remove(); }
+      else if (ov) delete ov.dataset.enviando;
+    };
+    if (!g.nec.length) return hacer(null);
+    const n0 = g.nec[0];
+    const tit = n0.k === 'turnos' ? (tn.todos ? '¿Publicar sin turnos?' : tn.sinT.length === 1 ? '¿Publicar con un punto sin turnos?' : '¿Publicar con puntos sin turnos?') : n0.k === 'puntos' ? '¿Publicar sin puntos?' : '¿Publicar igual?';
+    const txt = n0.k === 'turnos' && !tn.todos ? `La campaña va a aparecer en el Inicio. En <b>${esc(tn.sinT.join(', '))}</b> nadie se va a poder anotar hasta que le cargues los turnos. El resto ya funciona.` : n0.k === 'turnos' || n0.k === 'puntos' ? 'La campaña va a aparecer en el Inicio, pero nadie se va a poder anotar hasta que cargues los puntos y sus turnos.' : `La campaña va a aparecer en el Inicio. Falta: ${esc(n0.s)}.`;
+    const CONV = { mapa: 'marcar los puntos en el mapa', contacto: 'cargar el WhatsApp de contacto', coord: 'elegir coordinadores' };
+    const conv = g.falt.filter(x => x.n === 'conv').map(x => CONV[x.k]);
+    const convTxt = conv.length ? `<div class="pav" style="margin:0 0 14px">${I('alert', 'width:14px;height:14px;flex-shrink:0;margin-top:1px')}<span>También conviene ${conv.length === 1 ? conv[0] : conv.slice(0, -1).join(', ') + ' y ' + conv[conv.length - 1]}. Se puede hacer después.</span></div>` : '';
+    const fix = n0.k === 'turnos' ? 'Cargar los turnos primero' : n0.k === 'puntos' ? 'Cargar un punto primero' : 'Completar primero';
+    const ov = sheet(`<h3>${tit}</h3><p class="hint">${txt}</p>${convTxt}<button type="button" class="btn" id="gpOk">Publicar igual</button><button type="button" class="btn alt" id="gpFix">${fix}</button>`);
+    ov.querySelector('#gpOk').addEventListener('click', () => hacer(ov));
+    ov.querySelector('#gpFix').addEventListener('click', () => { ov.remove(); irPaso(S.campanas[c.id] || c, n0.k); });
+  }
+  function bindGuia(c) {
+    const tab = $('cTab'); if (!tab) return;
+    tab.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-paso],[data-gver],[data-gir]'); if (!b) return;
+      const cc = S.campanas[c.id] || c;
+      if (b.dataset.paso) irPaso(cc, b.dataset.paso);
+      else if (b.dataset.gver !== undefined) { S.coord.guiaVer = !S.coord.guiaVer; renderCoord(); }
+      else { S.sucio = false; S.coord.tab = 'config'; renderCoord(); window.scrollTo(0, 0); }
+    });
+    const d = tab.querySelector('details.gop'); if (d) d.addEventListener('toggle', () => { S.coord.gopen = d.open; });
+  }
+  function cargarCoordsDe(c) {
+    if (!S.isAdmin || c.id in S.coordEmails) return;
+    S.coordCarg = S.coordCarg || {}; if (S.coordCarg[c.id]) return; S.coordCarg[c.id] = 1;
+    S.db.doc('coordinadores/' + c.id).get().then(d => { S.coordEmails[c.id] = (d.exists && d.data().emails) || []; if (S.route.name === 'coord' && S.route.cid === c.id) refrescar(() => renderCoord()); }).catch(() => { /* sin la lista, la guía no muestra ese renglón */ });
+  }
   function renderCoord() {
     if (!S.user) { $('app').innerHTML = '<div class="empty">Iniciá sesión para coordinar.</div><button type="button" class="btn" data-login>Iniciar sesión con Google</button>'; return; }
     const mias = misCampanas();
@@ -103,12 +205,14 @@ window.PPAM_COORD = function (K) {
     let h = `<div class="kpis"><div class="kpi hl"><b class="num">${pend.length}</b><span>por confirmar</span></div><div class="kpi"><b class="num">${total ? Math.round(ocup * 100 / total) : 0}%</b><span>cubierto de hoy al ${esc(c.hasta ? parseIso(c.hasta).getDate() + ' ' + MES[parseIso(c.hasta).getMonth()].slice(0, 3) : 'final')}</span></div><div class="kpi"><b class="num">${personas}</b><span>${personas === 1 ? 'hermano confirmado' : 'hermanos confirmados'}</span></div></div>`;
     const tabs = [['dia', 'Quién va'], ['cobertura', 'Cobertura'], ['pedidos', 'Pedidos'], ['informe', 'Informe'], ['config', 'Ajustes']];
     h += `<div id="cTab"><div class="tabs">${tabs.map(([k, l]) => `<button type="button" class="${S.coord.tab === k ? 'on' : ''}" data-tab="${k}">${l}</button>`).join('')}</div>`;
+    cargarCoordsDe(c);
     if (S.coord.tab === 'pedidos') h += guiaCoord() + coordPedidos(c, pend, peds);
     else if (S.coord.tab === 'cobertura') h += coordCobertura(c, dias);
-    else if (S.coord.tab === 'dia') h += guiaCoord() + coordDia(c, dias, peds);
+    else if (S.coord.tab === 'dia') h += avisoGuia(c) + guiaCoord() + coordDia(c, dias, peds);
     else if (S.coord.tab === 'informe') h += coordInforme(c);
-    else h += coordConfig(c);
+    else h += guiaCampanaHTML(c) + coordConfig(c);
     $('app').innerHTML = h + '</div>';
+    if (S.coord.tab === 'config' || S.coord.tab === 'dia') bindGuia(c);
     if (S.coord.tab === 'config') bindConfig(c);
     if (S.coord.tab === 'pedidos') bindBuscaConf();
     if (S.coord.tab === 'informe') bindInforme(c);
@@ -1205,7 +1309,7 @@ window.PPAM_COORD = function (K) {
     let h = soporteHTML(true);
     h += `<div class="sec">Informe de la PPAM</div><div class="card" style="padding:12px 13px;"><p class="note" style="margin:0 0 8px;">Todas las campañas: cobertura, hermanos, horas y publicaciones, por campaña, ciudad y congregación. Solo números, sin nombres.</p><button type="button" class="sbtn pri" data-infppam>${I('grid', 'width:15px;height:15px')}Ver el informe</button></div>`;
     h += `<div class="sec">Campañas <button type="button" class="sbtn pri" data-nueva>+ Campaña</button></div><div class="card">`;
-    h += cs.map(c => `<div class="edit-row adm"><div><b>${esc(c.nombre)}</b><small style="display:block;color:var(--soft);font-size:12px;">${esc(c.ciudad || '')} · ${esc(campRango(c))}${c.activa === false ? ' · oculta' : ''}</small><small style="display:block;color:var(--soft);font-size:12px;">Coordinan: ${esc((S.coordEmails[c.id] || []).join(', ') || '—')}</small></div><div style="display:flex;gap:6px;"><button type="button" class="sbtn" data-coords="${esc(c.id)}">Coordinadores</button><button type="button" class="sbtn" data-go="#/coord/${esc(c.id)}">Abrir</button></div></div>`).join('') || '<div class="empty">Creá la primera campaña.</div>';
+    h += cs.map(c => `<div class="edit-row adm"><div><b>${esc(c.nombre)}</b>${etiquetaGuia(c)}<small style="display:block;color:var(--soft);font-size:12px;">${esc(c.ciudad || '')} · ${esc(campRango(c))}${c.activa === false && terminada(c) ? ' · oculta' : ''}</small><small style="display:block;color:var(--soft);font-size:12px;">Coordinan: ${esc((S.coordEmails[c.id] || []).join(', ') || '—')}</small></div><div style="display:flex;gap:6px;flex-wrap:wrap;"><button type="button" class="sbtn" data-coords="${esc(c.id)}">Coordinadores</button>${(S.coordEmails[c.id] || []).length ? `<button type="button" class="sbtn" data-acceso="${esc(c.id)}">${I('share', 'width:15px;height:15px')}Mandar acceso</button>` : ''}<button type="button" class="sbtn" data-go="#/coord/${esc(c.id)}">Abrir</button></div></div>`).join('') || '<div class="empty">Creá la primera campaña.</div>';
     h += `</div>${adminPublicacionesHTML()}<div class="sec">Congregaciones</div><div class="card" style="padding:12px 13px;"><p class="note" style="margin:0 0 8px;">Una por renglón, con la ciudad: "San Agustín (Paraná)". Es la lista que eligen los publicadores al pedir un turno.</p><div class="fld"><textarea id="adCongs" rows="8">${esc((S.publico.congregaciones || []).join('\n'))}</textarea></div><button type="button" class="btn" id="adCongsOk">Guardar lista</button></div>`;
     h += `<div class="sec">Administradores</div><div class="card" style="padding:12px 13px;"><p class="note" style="margin:0 0 8px;">Pueden crear campañas y elegir sus coordinadores. Un email por renglón.</p><div class="fld"><textarea id="adAdm" rows="3">${esc(S.admins.join('\n'))}</textarea></div><button type="button" class="btn" id="adAdmOk">Guardar</button></div>`;
     h += `<div class="sec">Inicio</div><div class="card" style="padding:12px 13px;"><label class="ck" style="margin:0 2px"><input type="checkbox" id="adMapa"${S.publico.mapa !== false ? ' checked' : ''}> <span><b>Mostrar el mapa en el Inicio</b><br>Debajo de "Campañas" se puede elegir Lista o Mapa. Si lo apagás, todos ven solo la lista.</span></label></div>`;
@@ -1245,18 +1349,18 @@ window.PPAM_COORD = function (K) {
     if (faltan.length && S.route.name === 'admin') renderAdmin();
   }
   function nuevaCampana() {
-    const ov = sheet(`<h3>Nueva campaña</h3><p class="hint">Después agregás los puntos y los turnos desde "Configurar".</p>
+    const ov = sheet(`<h3>Nueva campaña</h3><p class="hint">Se crea oculta: nadie la ve hasta que la publiques. Después cargás los puntos y los turnos, y la guía te va mostrando qué falta.</p>
       <div class="fld"><label for="ncNom">Nombre</label><input id="ncNom" placeholder="Terminal de ómnibus"></div>
       <div class="two"><div class="fld"><label for="ncCiu">Ciudad</label><input id="ncCiu" placeholder="Paraná"></div><div class="fld"><label for="ncLug">Lugar (opcional)</label><input id="ncLug"></div></div>
       <div class="two"><div class="fld"><label for="ncDes">Desde</label><input id="ncDes" type="date" value="${hoy()}"></div><div class="fld"><label for="ncHas">Hasta</label><input id="ncHas" type="date" value="${addDays(hoy(), 30)}"></div></div>
       <button type="button" class="btn" id="ncOk">Crear</button><button type="button" class="btn alt" data-cerrar>Cancelar</button>`);
     const q = (s) => ov.querySelector(s);
     q('#ncOk').addEventListener('click', async () => {
-      const d = { nombre: q('#ncNom').value.trim(), ciudad: q('#ncCiu').value.trim(), lugar: q('#ncLug').value.trim(), desde: q('#ncDes').value, hasta: q('#ncHas').value, activa: true, puntos: {}, turnos: {},
+      const d = { nombre: q('#ncNom').value.trim(), ciudad: q('#ncCiu').value.trim(), lugar: q('#ncLug').value.trim(), desde: q('#ncDes').value, hasta: q('#ncHas').value, activa: false, puntos: {}, turnos: {},
         creada: new Date().toISOString() };
       if (!d.nombre || !d.ciudad || !d.desde || !d.hasta || d.hasta < d.desde) { toast('Completá nombre, ciudad y fechas.'); return; }
       const slug = (d.ciudad + '-' + d.nombre).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) + '-' + uidGen().slice(0, 3);
-      try { await S.db.doc('campanas/' + slug).set(d); auditar(slug, 'creo_campana', `creó la campaña ${d.nombre} (${d.ciudad})`); ov.remove(); toast('Campaña creada'); S.coord.tab = 'config'; go('#/coord/' + slug); } catch (e) { console.error(e); toast('No se pudo crear.'); }
+      try { await S.db.doc('campanas/' + slug).set(d); auditar(slug, 'creo_campana', `creó la campaña ${d.nombre} (${d.ciudad})`); ov.remove(); toast('Campaña creada: queda oculta hasta que la publiques'); S.coord.tab = 'config'; S.coord.aj = 'puntos'; go('#/coord/' + slug); } catch (e) { console.error(e); toast('No se pudo crear.'); }
     });
   }
   function editarCoordinadores(cid) {
@@ -1270,8 +1374,25 @@ window.PPAM_COORD = function (K) {
       const arr = window.__ppamMock ? window.__ppamMock.arr : firebase.firestore.FieldValue;
       lista.filter(e => !antes.includes(e)).forEach(e => batch.set(S.db.doc('roles/' + e), { campanas: arr.arrayUnion(cid) }, { merge: true }));
       antes.filter(e => !lista.includes(e)).forEach(e => batch.set(S.db.doc('roles/' + e), { campanas: arr.arrayRemove(cid) }, { merge: true }));
-      try { await batch.commit(); auditar(cid, 'coordinadores', 'cambió los coordinadores' + difTxt(antes, lista)); S.coordEmails[cid] = lista; ov.remove(); toast('Coordinadores guardados'); renderAdmin(); } catch (e) { console.error(e); toast('No se pudo guardar.'); }
+      try { await batch.commit(); auditar(cid, 'coordinadores', 'cambió los coordinadores' + difTxt(antes, lista)); S.coordEmails[cid] = lista; ov.remove(); const nuevos = lista.filter(e => !antes.includes(e)); if (!nuevos.length) toast('Coordinadores guardados'); if (S.route.name === 'admin') renderAdmin(); else renderCoord(); if (nuevos.length) mandarAcceso(cid, nuevos); } catch (e) { console.error(e); toast('No se pudo guardar.'); }
     });
+  }
+  // Mensaje para que los coordinadores entren (v64): link directo a la campaña, cómo entrar y con qué cuenta. No guarda nada.
+  function textoAcceso(c, emails) {
+    const link = location.origin + location.pathname + '#/coord/' + c.id;
+    const cuentas = emails.length === 1 ? emails[0] : emails.slice(0, -1).join(', ') + ' o ' + emails[emails.length - 1];
+    return `*PPAM Entre Ríos* · Te agregaron como coordinador de *${c.nombre}${c.ciudad ? ' (' + c.ciudad + ')' : ''}*.\n1. Entrá a ${link}\n2. Tocá "Soy coordinador · entrar con Google".\n3. Usá tu cuenta de Google: ${cuentas}`;
+  }
+  function mandarAcceso(cid, recien) {
+    const c = S.campanas[cid]; if (!c) return;
+    const emails = recien || S.coordEmails[cid] || [];
+    if (!emails.length) { toast('Primero cargá los coordinadores.'); return; }
+    const txt = textoAcceso(c, emails), plano = txt.replace(/\*/g, ''), uno = emails.length === 1;
+    const mail = 'mailto:' + emails.map(encodeURIComponent).join(',') + '?subject=' + encodeURIComponent('PPAM · Coordinación de ' + c.nombre) + '&body=' + encodeURIComponent(plano);
+    const arriba = recien ? `<div class="ok1">${I('check')}<span>${uno ? 'Ya puede' : 'Ya pueden'} coordinar ${esc(c.nombre)}.</span></div><div class="lbl2">${uno ? '¿Le avisás?' : '¿Les avisás?'}</div>` : `<p class="hint">El mensaje para que ${uno ? 'el coordinador entre' : 'los coordinadores entren'} a ${esc(c.nombre)}.</p>`;
+    const ov = sheet(`<h3>${recien ? 'Coordinadores guardados' : 'Mandar acceso'}</h3><div class="avisa">${arriba}<div class="msg">${esc(txt).replace(/\*([^*\n]+)\*/g, '<b>$1</b>')}</div><div class="tres"><button type="button" class="bwa" id="acWa">${I('chat')}WhatsApp</button><a id="acMail" href="${esc(mail)}">${I('share')}Email</a><button type="button" id="acCp">${I('copy')}Copiar</button></div><p class="nt">WhatsApp: elegís vos a quién mandarlo. Email: ${uno ? 'ya va cargado el coordinador' : 'ya van cargados los ' + emails.length + ' coordinadores'}.</p></div><button type="button" class="btn alt" data-cerrar>${recien ? 'Listo, después aviso' : 'Cerrar'}</button>`);
+    ov.querySelector('#acWa').addEventListener('click', () => window.open('https://wa.me/?text=' + encodeURIComponent(txt), '_blank', 'noopener'));
+    ov.querySelector('#acCp').addEventListener('click', () => copiar(plano));
   }
   function escucharSoporte() {
     if (!(S.isAdmin || S.isSoporte) || S.sop.on) return;
@@ -2071,5 +2192,5 @@ window.PPAM_COORD = function (K) {
     ov.addEventListener('change', (e) => { if (e.target.id === 'infA' || e.target.id === 'infB') { S.infG.a = (ov.querySelector('#infA') || {}).value || ''; S.infG.b = (ov.querySelector('#infB') || {}).value || ''; if (S.infG.a && S.infG.b) pinta(); } });
     pinta();
   }
-  return { abrirInformePPAM, editarDeposito, menuPersona, listaCompleta, fichaCarrito, renderHermanos, renderCoord, renderAdmin, renderSoporte, anotarHermano, restaurar, abrirHistorialGeneral, cambiarEstado, textoVoluntarios, textoDia, copiarHorarios, editarPunto, editarTurno, nuevaCampana, editarCoordinadores, cambiarReporte, abrirBuscadorCoord };
+  return { mandarAcceso, abrirInformePPAM, editarDeposito, menuPersona, listaCompleta, fichaCarrito, renderHermanos, renderCoord, renderAdmin, renderSoporte, anotarHermano, restaurar, abrirHistorialGeneral, cambiarEstado, textoVoluntarios, textoDia, copiarHorarios, editarPunto, editarTurno, nuevaCampana, editarCoordinadores, cambiarReporte, abrirBuscadorCoord };
 };

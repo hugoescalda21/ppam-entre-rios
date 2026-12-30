@@ -9,6 +9,16 @@
 
 
 
+## Versión 64 — el clima a la vista y la guía de cada campaña
+
+- **El clima en Inicio y en Mis turnos:** los turnos de los próximos 7 días muestran una pastilla con el pronóstico de esa hora ("Mayormente soleado · 20°"). Si la lluvia es probable, suma el porcentaje ("Lluvia · 17° · 70%"). Es el mismo pronóstico que ya se veía en el detalle del turno, con las mismas reglas: solo si el punto está marcado en el mapa y el turno no fue rechazado. Sin señal o sin pronóstico, la pastilla no aparece.
+- **Guía de la campaña** (Coordinación → Ajustes): dice qué falta y lleva a cada lugar con un toque. Necesario: puntos y turnos en cada punto. Conviene: puntos marcados en el mapa, WhatsApp de contacto y coordinadores (este último lo ven los administradores). Opcionales: foto de portada, fotos de los puntos y depósito. Solo mira lo que ya está cargado: no guarda nada. Cuando está todo, queda una sola línea verde. No aparece en campañas que ya terminaron.
+- **Las campañas nuevas se crean ocultas** y la guía termina en **"Publicar la campaña"**. Si falta algo necesario (por ejemplo, un punto sin turnos), avisa y pregunta antes de publicar. Publicar queda en el historial. Las campañas que ya existían no cambian.
+- **Una campaña oculta ya no se abre con el link directo**: los hermanos ven "Esta campaña todavía no está abierta". Coordinadores y administradores entran igual. Los turnos que ya tenía un hermano siguen en Mis turnos.
+- Quién va muestra un aviso si la campaña está oculta o si le falta algo necesario. En Administración, cada campaña lleva una etiqueta: "Lista", "Faltan N" u "Oculta · faltan N".
+- **Avisar a los coordinadores:** al guardar coordinadores nuevos aparece "¿Les avisás?" con el mensaje armado (link directo a la campaña, "Soy coordinador · entrar con Google" y la cuenta que tienen que usar), para mandarlo por WhatsApp, por email (con sus emails ya cargados) o copiarlo. Después se puede volver a mandar con "Mandar acceso", en la guía y en Administración. No guarda nada ni cambia permisos.
+- Guardar coordinadores desde la guía vuelve a Coordinación (antes llevaba a Administración).
+
 ## Versión 63 — volver a entrar más fácil
 
 - Pantalla de entrada: **"¿Tenés tu link? Pegalo acá"**. Sirve el link entero, el mensaje de WhatsApp o solo el código. Lleva a la misma pantalla de siempre ("Confirmar ingreso" o "Entrar desde este celular"). Resuelve el ícono instalado en iPhone, que no recibe el acceso al tocar el link, y los celulares donde el link abre otro navegador.
